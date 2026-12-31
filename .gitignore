@@ -1,0 +1,17 @@
+/target/
+/dist/
+*.zip
+*.exe
+*.streamDeckPlugin
+*.sdPlugin/
+*.log
+*.mkv
+*.mp4
+*.pdb
+.env
+.env.*
+.cuedeck.tsv
+CueDeck.timeline.html
+folder.txt
+deck.txt
+diagnose.txt

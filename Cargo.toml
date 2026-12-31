@@ -1,0 +1,16 @@
+[package]
+name="cuedeck"
+version="0.1.0"
+edition="2021"
+license="MIT"
+[dependencies]
+serde_json="1"
+chrono={version="0.4",default-features=false,features=["clock","std"]}
+tungstenite={version="0.28",default-features=false,features=["handshake"]}
+windows={version="0.62",features=["Win32_System_Com","Win32_Media_Audio","Win32_Media_Audio_Endpoints","Win32_UI_Shell_PropertiesSystem","Win32_Devices_FunctionDiscovery","Win32_Foundation","Win32_System_Com_StructuredStorage","Win32_System_Variant","Win32_UI_WindowsAndMessaging","Win32_UI_Shell"]}
+[profile.release]
+opt-level="s"
+strip=true
+lto="thin"
+codegen-units=1
+panic="abort"
