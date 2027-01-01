@@ -78,17 +78,15 @@ pub fn run(args: &[String]) -> Res<()> {
                         keys.remove(ctx);
                         changed = true;
                     }
-                    "keyDown" => {
-                        if keys.get(ctx).is_some_and(|k| k.0 == action) {
-                            let ok = press(&audio, action).is_ok();
-                            if !ok || action == "mark" {
-                                send(
-                                    &mut s,
-                                    json!({"event":if ok{"showOk"}else{"showAlert"},"context":ctx}),
-                                )?
-                            }
-                            changed = true;
+                    "keyDown" if keys.get(ctx).is_some_and(|k| k.0 == action) => {
+                        let ok = press(&audio, action).is_ok();
+                        if !ok || action == "mark" {
+                            send(
+                                &mut s,
+                                json!({"event":if ok{"showOk"}else{"showAlert"},"context":ctx}),
+                            )?
                         }
+                        changed = true;
                     }
                     _ => {}
                 }

@@ -145,53 +145,124 @@ impl Watch {
 }
 pub fn video(p: &Path) -> Option<(i64, bool)> {
     let n = p.file_stem()?.to_str()?;
-    if !matches!(
-        p.extension()?.to_str()?.to_lowercase().as_str(),
-        "mkv" | "mp4"
-    ) {
+    if n.starts_with("VCPart_") || !supported(p) {
         return None;
     }
     let clip = n.starts_with("Clip ");
-    let (v, fmt) = if clip {
-        (&n[5..], "%Y-%m-%d %H-%M-%S-%3f")
-    } else {
-        (n, "%Y-%m-%d %H-%M-%S")
-    };
-    let dt = NaiveDateTime::parse_from_str(v, fmt)
-        .ok()?
-        .and_local_timezone(Local)
-        .single()?;
-    Some((dt.timestamp_millis(), clip))
-}
-pub fn index(root: &Path, ev: Events) -> Res<Value> {
-    let mut rows = vec![];
-    for f in fs::read_dir(root)?.flatten() {
-        let p = f.path();
-        if !f.file_type()?.is_file() {
+    for (i, c) in n.char_indices() {
+        if !c.is_ascii_digit() {
             continue;
         }
-        if let Some((ms, clip)) = video(&p) {
-            let end = f
-                .metadata()?
-                .modified()?
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_millis() as i64;
-            rows.push(json!({"name":f.file_name().to_string_lossy(),"t":ms,"end":end,"clip":clip}));
+        if let Some(stamp) = n.get(i..i + 19) {
+            for fmt in [
+                "%Y-%m-%d %H-%M-%S",
+                "%Y-%m-%d_%H-%M-%S",
+                "%Y-%m-%d %H.%M.%S",
+            ] {
+                if let Ok(dt) = NaiveDateTime::parse_from_str(stamp, fmt) {
+                    let sub = if clip {
+                        n.get(i + 19..i + 23)?
+                            .strip_prefix('-')?
+                            .parse::<i64>()
+                            .ok()?
+                    } else {
+                        0
+                    };
+                    return Some((
+                        dt.and_local_timezone(Local).single()?.timestamp_millis() + sub,
+                        clip,
+                    ));
+                }
+            }
         }
     }
-    rows.sort_by_key(|v| std::cmp::Reverse(v["t"].as_i64()));
+    None
+}
+pub fn supported(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "mkv" | "mp4" | "webm" | "mov" | "m4v"
+        )
+    })
+}
+fn scan(root: &Path, dir: &Path, rows: &mut Vec<Value>) -> Res<()> {
+    for f in fs::read_dir(dir)?.flatten() {
+        let path = f.path();
+        let Some(kind) = f.file_type().ok() else {
+            continue;
+        };
+        let name = f.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name.starts_with("VCPart_") {
+            continue;
+        }
+        if kind.is_dir() && root == dir && !path.is_symlink() {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if f.metadata()
+                    .map_or(true, |m| m.file_attributes() & 0x400 != 0)
+                {
+                    continue;
+                }
+            }
+            let _ = scan(root, &path, rows);
+            continue;
+        }
+        if !kind.is_file() || !supported(&path) {
+            continue;
+        }
+        let Some(m) = f.metadata().ok() else { continue };
+        let end = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |t| t.as_millis() as i64);
+        let (t, clip) = video(&path).unwrap_or((0, false));
+        let rel = path
+            .strip_prefix(root)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        rows.push(json!({"name":rel,"t":t,"end":end,"clip":clip,"size":m.len(),"game":crate::games::game(&rel)}));
+    }
+    Ok(())
+}
+pub fn index(root: &Path, mut ev: Events) -> Res<Value> {
+    let mut rows = vec![];
+    scan(root, root, &mut rows)?;
+    rows.sort_by_key(|v| {
+        std::cmp::Reverse(if v["t"] == 0 {
+            v["end"].as_i64()
+        } else {
+            v["t"].as_i64()
+        })
+    });
+    let first = rows
+        .iter()
+        .filter_map(|v| v["t"].as_i64().filter(|t| *t > 0))
+        .min();
+    let games = if let Some(t) = first.filter(|_| !cfg!(test)) {
+        crate::games::import(
+            &home().join(r"Overwolf\Log\Apps\Outplayed"),
+            &mut ev,
+            t - 86400000,
+            Local::now().timestamp_millis(),
+        )
+    } else {
+        vec![]
+    };
     let mut list = Vec::new();
     for (ms, label) in &ev {
         if label == "headshot"
             && ev
-                .range((ms - 250, String::new())..=(*ms, String::from("z")))
+                .range((ms.saturating_sub(250), String::new())..=(*ms, String::from("z")))
                 .any(|(_, e)| e == "kill")
         {
             continue;
         }
         if label == "kill"
             && ev
-                .range((*ms, String::new())..=(ms + 250, String::from("z")))
+                .range((*ms, String::new())..=(ms.saturating_add(250), String::from("z")))
                 .any(|(_, e)| e == "headshot")
         {
             list.push((*ms, "headshot"));
@@ -199,7 +270,7 @@ pub fn index(root: &Path, ev: Events) -> Res<Value> {
             list.push((*ms, label.as_str()));
         }
     }
-    Ok(json!({"files":rows,"events":list}))
+    Ok(json!({"files":rows,"events":list,"games":games}))
 }
 #[cfg(test)]
 mod tests {
@@ -225,7 +296,7 @@ mod tests {
     #[test]
     fn timeline_fixture() {
         let root = std::env::temp_dir().join(format!("cue-tests-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let p = root.join("2025-06-10 12-00-40.mkv");
         fs::write(&p, b"").unwrap();
         let (start, _) = video(&p).unwrap();

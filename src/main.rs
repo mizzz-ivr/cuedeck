@@ -1,7 +1,11 @@
 #![windows_subsystem = "windows"]
 mod audio;
+mod bridge;
 mod deck;
 mod events;
+mod games;
+mod picker;
+mod studio;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -39,7 +43,9 @@ fn review(root: &Path, open: bool) -> Res<()> {
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
         .replace('&', "\\u0026");
-    let html = include_str!("viewer.html").replace("__DATA__", &data);
+    let html = include_str!("viewer.html")
+        .replace("__APP__", include_str!("viewer.js"))
+        .replace("__DATA__", &data);
     let target = root.join("CueDeck.timeline.html");
     if target.exists()
         && !fs::read_to_string(&target)?.starts_with("<!doctype html><!-- CueDeck -->")
@@ -57,16 +63,26 @@ fn review(root: &Path, open: bool) -> Res<()> {
                 uri.push_str(&format!("%{b:02X}"))
             }
         }
-        for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
-            if let Some(dir) = env::var_os(base) {
-                let chrome = PathBuf::from(dir).join(r"Google\Chrome\Application\chrome.exe");
-                if chrome.is_file()
-                    && std::process::Command::new(chrome)
-                        .arg(format!("--app={uri}"))
-                        .spawn()
-                        .is_ok()
-                {
-                    return Ok(());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let key = format!("{:?}", unsafe {
+            windows::Win32::System::Com::CoCreateGuid()?
+        });
+        uri.push_str(&format!("#{}:{}", listener.local_addr()?.port(), key));
+        for browser in [
+            r"Google\Chrome\Application\chrome.exe",
+            r"Microsoft\Edge\Application\msedge.exe",
+        ] {
+            for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+                if let Some(dir) = env::var_os(base) {
+                    let chrome = PathBuf::from(dir).join(browser);
+                    if chrome.is_file()
+                        && std::process::Command::new(chrome)
+                            .arg(format!("--app={uri}"))
+                            .spawn()
+                            .is_ok()
+                    {
+                        return bridge::serve(root, listener, &key);
+                    }
                 }
             }
         }
@@ -90,10 +106,46 @@ fn review(root: &Path, open: bool) -> Res<()> {
 }
 fn run(args: &[String]) -> Res<()> {
     fs::create_dir_all(data())?;
+    if args.get(1).is_some_and(|s| s == "--folder")
+        || (args.len() == 1 && !data().join("folder.txt").is_file())
+    {
+        if let Some(p) = picker::choose()? {
+            return run(&[args[0].clone(), p.to_string_lossy().to_string()]);
+        }
+        return Ok(());
+    }
     if args.iter().any(|s| s == "-port") {
         return deck::run(args);
     }
+    if let Some(path) = args.get(1).map(PathBuf::from).filter(|p| p.is_dir()) {
+        if !path.is_absolute() || path.to_string_lossy().starts_with(r"\\") {
+            return Err("ローカルフォルダーを選択してください".into());
+        }
+        let config = data().join("folder.txt");
+        let old = fs::read(&config).ok();
+        fs::write(&config, path.to_str().ok_or("Unicode path required")?)?;
+        if let Err(e) = review(&path, true) {
+            if let Some(b) = old {
+                fs::write(config, b)?
+            } else {
+                fs::remove_file(config)?
+            }
+            return Err(e);
+        }
+        return Ok(());
+    }
     match args.get(1).map(String::as_str) {
+        Some("--studio-check") => {
+            let v = studio::handle(&serde_json::json!({"cmd":"studio"}))?;
+            fs::write(
+                data().join("studio-check.txt"),
+                format!(
+                    "{} sources={}",
+                    v["record"],
+                    v["sources"].as_array().unwrap().len()
+                ),
+            )?;
+        }
         Some("--diagnose") => {
             let a = audio::Audio::new()?;
             let mut counts = BTreeMap::new();
@@ -120,7 +172,12 @@ fn run(args: &[String]) -> Res<()> {
 fn main() {
     let args: Vec<_> = env::args().collect();
     if let Err(err) = run(&args) {
-        if args.len() == 1 || args.get(1).is_some_and(|s| s == "--review") {
+        if args.len() == 1
+            || args.get(1).is_some_and(|s| Path::new(s).is_dir())
+            || args
+                .get(1)
+                .is_some_and(|s| s == "--review" || s == "--folder")
+        {
             unsafe {
                 MessageBoxW(
                     None,

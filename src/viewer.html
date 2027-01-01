@@ -1,63 +1,65 @@
 <!doctype html><!-- CueDeck -->
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src file: blob:; base-uri 'none'; form-action 'none'">
-<title>CueDeck ・ 録画ライブラリ</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file: blob:; connect-src ws://127.0.0.1:*; img-src data:; base-uri 'none'; form-action 'none'">
+<title>CueDeck · Replay</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0c0f14;color:#edf2f7;font:14px/1.6 'Segoe UI','Yu Gothic UI',sans-serif}body>header,main{max-width:1550px;margin:auto;padding:0 4vw}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}body>header{height:84px;border-bottom:1px solid #27303b}b{font-size:23px;letter-spacing:-1px}b i{color:#5dedc5;font-style:normal}small,p{color:#97a5b8;font-size:13px}main{padding-top:26px;padding-bottom:40px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;margin-top:20px}section,aside{min-width:0}aside{background:#131922;border:1px solid #293242;border-radius:14px;padding:18px}select,button,label.file,a{font:inherit;color:#e3ebf7;background:#1d2531;border:1px solid #323e4d;padding:9px 14px;border-radius:8px;cursor:pointer;text-decoration:none}button:hover,.file:hover,a:hover{background:#293849}select{max-width:100%}#files{flex:1;min-width:0}video{background:#000;width:100%;aspect-ratio:16/9;display:block;border-radius:12px}#rail{position:relative;height:26px;background:#253040;margin:18px 5px;border-radius:5px;cursor:pointer}#progress{background:#3f5269;height:100%;border-radius:5px}#rail button{position:absolute;top:0;bottom:0;width:5px;border:none;border-radius:3px;padding:0;transform:translateX(-50%);background:var(--color)}#rail button:hover{width:9px}h1,h2{font-size:17px;margin:0;font-weight:600}.event{display:flex;gap:14px;align-items:center;border:0;border-bottom:1px solid #263041;border-radius:0;width:100%;padding:13px 6px;text-align:left;background:none}.event time,#time{font:14px monospace;color:#adbed0}.event span{color:var(--color);font-weight:600}.event.active{background:#253243}#list{overflow-y:auto;max-height:57vh;margin-top:12px}.hide,[hidden]{display:none!important}#empty{padding:85px 8%;text-align:center;background:#141b25;border-radius:12px;border:1px dashed #415064}#empty h1{font-size:24px}.line{flex-wrap:wrap}.tag{font-size:12px;color:#61e6c0;letter-spacing:1.4px}.label{display:flex;gap:8px;align-items:center}#add{background:#61e6c0;color:#091414;border:0;font-weight:700}#path{overflow-wrap:anywhere}#error{color:#ffc779}@media(max-width:850px){.layout{grid-template-columns:1fr}nav{flex-wrap:wrap}#files{min-width:100%}header small{display:none}#list{max-height:40vh}}
+*{box-sizing:border-box} :root{color-scheme:dark;--a:#65f4c1;--l:#2a3039;--m:#9ba7b8}
+body{margin:0;background:#0c0e12;color:#f1f4fa;font:14px/1.55 "Segoe UI","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select,.btn{font:inherit;background:#191d25;border:1px solid #353b46;color:inherit;border-radius:7px;padding:7px 11px;min-width:0}
+button,.btn,select{cursor:pointer}button:hover,.btn:hover,button.active{background:#1b3532;border-color:var(--a)}button:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:2px solid var(--a)}.row,header{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header{height:68px;padding:0 22px;border-bottom:1px solid var(--l);background:#11141a}
+strong{font-size:24px;letter-spacing:-.8px;display:flex;align-items:center;gap:12px;margin-right:16px}
+.logo{width:33px;height:26px;background:var(--a);clip-path:polygon(0 0,46% 32%,46% 0,100% 50%,46% 100%,46% 68%,0 100%)}
+.grow{flex:1;min-width:0}small,.hint{color:var(--m);font-size:12px}.primary,button.selected{background:var(--a);color:#09201a;font-weight:700;border-color:transparent}
+main{display:grid;grid-template-columns:clamp(245px,22vw,365px) minmax(0,1fr) clamp(218px,19vw,320px);height:calc(100dvh - 68px)}
+aside,article{min-height:0;min-width:0;display:flex;flex-direction:column;padding:18px 14px;gap:14px}
+aside{background:#101319;border-right:1px solid var(--l)}aside:last-child{border-left:1px solid var(--l);border-right:none}
+h2,h3,p{margin:0}h2{font-size:17px}h3{font-size:15px}.scroll{overflow:auto;scrollbar-width:thin;min-height:0;flex:1}
+#library button,.event{display:flex;align-items:center;text-align:left;gap:10px;background:none;border:1px solid transparent;border-bottom-color:var(--l);padding:11px 6px;width:100%}
+#library .active,#library button:hover,.event:hover,.event.active{border-color:#4dddb0;background:#142d28}
+#library video{width:31%;aspect-ratio:1.6;object-fit:cover;background:#07090d;border-radius:5px}
+.cliptext,b,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#library b{font-size:13px}#library small{margin-top:3px}article{padding:18px 20px;gap:12px}
+#stage{position:relative;background:#050608;display:grid;place-items:center;flex:1;min-height:145px;overflow:hidden;border-radius:9px}
+#v{position:absolute;width:100%;height:100%;object-fit:contain}
+#empty{text-align:center;padding:22px;max-width:440px;z-index:1}#empty h2{font-size:24px;margin-bottom:10px}
+#rail{position:relative;height:34px;cursor:pointer;margin:0 7px}
+#rail:before,#progress{position:absolute;content:"";height:4px;left:0;bottom:5px;background:#414854;right:0;border-radius:5px}
+#progress{background:var(--a);width:0}#progress:after{content:"";position:absolute;right:-5px;bottom:-4px;border-radius:50%;background:#fff;width:12px;height:12px}
+.dot{position:absolute;transform:translateX(-50%);background:var(--color);border-radius:2px;width:9px;height:11px;top:2px;padding:0;border:0}
+.event{font-size:13px;gap:8px}.event i{color:var(--color);font-style:normal;font-size:17px}.event time{color:#c7d1df;min-width:61px}
+#filters{gap:4px}#filters button{padding:5px 8px;font-size:12px}
+#trim{padding-top:12px;border-top:1px solid var(--l)}#trim input{width:78px;padding:6px}#trim button{padding:6px 10px}
+dialog{color:inherit;background:#141821;border:1px solid #363d49;border-radius:16px;padding:24px;width:min(720px,94vw)}dialog::backdrop{background:#000a}
+dialog p{margin:12px 0}table{width:100%;text-align:center;border-collapse:collapse;margin:16px 0}
+td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:left;overflow-wrap:anywhere}input[type=checkbox]{accent-color:var(--a);width:18px;height:18px}
+#feedback{color:#ffd07d;min-height:18px;white-space:normal}#info{color:var(--a)}#notify{margin:10px 0;color:#ffd07d}
+@media(max-width:1020px){main{grid-template-columns:230px 1fr;height:auto}aside,article{height:calc(100dvh - 70px);min-height:620px}aside:last-child{grid-column:1/-1;height:370px;min-height:0}header{height:auto;min-height:68px;padding:10px}#info{display:none}}
+@media(max-width:680px){main{display:flex;flex-direction:column}aside{min-height:0;height:320px}article{order:-1;min-height:600px;height:auto}#stage{min-height:240px}}
 </style>
-<header><div><b>Cue<i>Deck</i></b>　<small>録画ライブラリ</small></div><span class="tag">●　LOCAL ONLY</span></header>
-<main><nav><select aria-label="録画ファイル" id="files"></select><label class="file">動画を選ぶ<input id="pick" hidden type="file" accept=".mkv,.mp4"></label><button id="save">一覧をCSV保存</button></nav>
-<div class="layout"><section>
-<div id="empty"><h1>録画を選んで見どころを再生</h1><p>通常録画を停止するか CLIP で保存した後、<br>Stream Deck の REVIEW から開き直してください。</p><small>別フォルダーの動画は「動画を選ぶ」から読み込めます。</small></div>
-<video controls playsinline hidden id="v" preload="metadata"></video>
-<p id="error" hidden>ブラウザーで再生できません。ファイルを選び直すか、CSVの時刻をお使いのプレイヤーで開いてください。</p>
+<header><strong><span class="logo"></span>CueDeck</strong><small class="grow" id="info">ローカル再生</small><button id="studio">●　Streamlabs</button><label class="btn">＋ 動画を開く<input id="pick" type="file" accept="video/*,.mkv" hidden></label></header>
+<main>
+<aside><div class="row"><h2 class="grow">録画一覧</h2><small id="total"></small><button id="refresh" title="一覧を更新">↻</button></div>
+<input id="query" type="search" placeholder="録画名・ゲームを検索" aria-label="録画を検索">
+<div class="row"><select id="game" class="grow" aria-label="ゲーム"></select><select id="days" aria-label="期間"><option value="0">全期間</option><option value="1">今日</option><option value="7">7日間</option><option value="30">30日間</option></select></div>
+<div id="library" class="scroll"></div></aside>
+<article>
+<div class="row"><b class="grow" id="path">録画を選択</b><small id="resolution"></small></div>
+<div id="stage"><video id="v" playsinline controls preload="metadata"></video><div id="empty"><h2>録画をここにドロップ</h2><p class="hint">録画フォルダーを CueDeck.exe にドロップすると、次回も同じ場所を開けます。</p></div></div>
+<div class="row"><span id="time" class="grow">00:00 / 00:00</span><small>イベントの</small><select id="pre"><option value="5">5秒前</option><option value="0">直前</option><option value="10">10秒前</option><option value="15">15秒前</option></select><small>から再生</small></div>
 <div id="rail"><div id="progress"></div></div>
-<div class="line"><span id="time">00:00 / 00:00</span><button id="add">＋ ここをマーク</button><label class="label">再生開始<select id="pre"><option value="5">5秒前</option><option value="10">10秒前</option><option value="0">イベント時点</option></select></label></div>
-<p id="path"></p><p>MARK は録画・バッファ中の目印です。保存には REC または CLIP を使います。画面で追加した目印は今回の表示だけに残ります。残す場合はCSVを保存してください。</p>
-</section><aside><div class="line"><h2>イベント <small id="count"></small></h2><select id="filter" aria-label="種類"><option value="all">すべて</option><option value="kills">キル・HS</option><option value="death">デス</option><option value="assist">アシスト</option><option value="mark">手動</option></select></div><div id="list"></div><p>VALORANT Tracker の記録とPCの時刻で照合。時刻は目安です。マーカーを押すと、その少し前から再生します。</p></aside></div></main>
+<div class="row"><button id="prev" title="前のイベント [">|◀</button><button id="back">−5秒</button><button id="play" class="primary grow">▶ 再生</button><button id="ahead">+5秒</button><button id="next" title="次のイベント ]">▶|</button><select id="speed" aria-label="速度"><option>0.5×</option><option>0.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="add" title="M">＋ マーク</button></div>
+<div class="row" id="trim"><h3>切り出し</h3><button id="in" title="現在位置を開始点にする">IN</button><input id="a" aria-label="開始秒" type="number" min="0" step=".1" value="0"><button id="out" title="現在位置を終了点にする">OUT</button><input id="b" aria-label="終了秒" type="number" min="0" step=".1" value="30"><small>秒</small><button id="preview">区間再生</button><select id="audio"><option value="all">全トラック</option><option value="mix">音声1のみ</option><option value="mute">音声なし</option></select><button id="export" class="primary grow">書き出し</button></div>
+<small id="feedback" role="status"></small>
+</article>
+<aside><div class="row"><h2 class="grow">イベント</h2><small id="count">0</small><button id="save">CSV</button></div>
+<div class="row" id="filters"></div><div id="list" class="scroll"></div><small>Space 再生 / 停止　 M マーク<br>I / O 開始・終了　← → 5秒移動</small></aside>
+</main>
+<dialog id="panel"><div class="row"><h2 class="grow">Streamlabs Desktop</h2><button id="close">閉じる</button></div>
+<p id="record"></p><div class="row"><button id="start">● 録画開始</button><button id="stop">■ 録画停止</button><button id="liveMark">録画にマーク</button><button id="check">再確認</button></div>
+<h3 style="margin-top:24px">音声トラックの割り当て</h3><p class="hint">1 全体ミックス　2 ゲーム　3 Discord　4 マイク　5・6 予備<br>Streamlabs の出力設定でも録画に使う番号を有効にしてください。配信にも影響するため適用前に確認してください。</p>
+<table id="tracks"></table><div id="notify" role="status"></div><button class="primary" id="apply">割り当てを適用</button></dialog>
 <script>
-'use strict'
-const db=__DATA__, el=id=>document.getElementById(id),v=el('v'),files=el('files'),list=el('list'),rail=el('rail')
-const names={kill:'キル',headshot:'ヘッドショット',death:'デス',assist:'アシスト',mark:'手動マーク',match_start:'試合開始',match_end:'試合終了',spike_defused:'スパイク解除',spike_detonated:'スパイク爆発'}
-const colors={kill:'#67e9c5',headshot:'#ffd17f',death:'#ff869b',assist:'#93bbff',mark:'#c4a5ff'}
-const fmt=n=>new Date(Math.max(0,n||0)*1000).toISOString().slice(n>=3600?11:14,19)
-let cur,marks=[],tmp=[],url,visible=[]
-function seek(t){v.currentTime=Math.max(0,t-Number(el('pre').value));v.play().catch(()=>{})}
-function paint(){
- list.replaceChildren();rail.querySelectorAll('button').forEach(x=>x.remove())
- let f=el('filter').value
- visible=marks.concat(tmp).sort((a,b)=>a[0]-b[0]).filter(([t,k])=>f==='all'||k===f||f==='kills'&&['headshot','kill'].includes(k))
- el('count').textContent=visible.length
- if(!visible.length){let p=document.createElement('p');p.textContent='該当するイベントはありません。';list.append(p)}
- for(let [t,k] of visible){
- let b=document.createElement('button'),c=document.createElement('time'),s=document.createElement('span')
- b.className='event';c.textContent=fmt(t);s.textContent=names[k]||k;b.append(c,s)
- b.style.setProperty('--color',colors[k]||'#a3b4cb');b.onclick=()=>seek(t);list.append(b)
- let dot=document.createElement('button');dot.title=fmt(t)+' '+s.textContent;dot.style.setProperty('--color',colors[k]||'#a3b4cb');dot.style.left=Math.min(100,t/(v.duration||cur.len||1)*100)+'%';dot.onclick=e=>{e.stopPropagation();seek(t)};rail.append(dot)
- }
- el('save').disabled=!visible.length
-}
-function build(){
- const duration=Number.isFinite(v.duration)?v.duration:cur.len
- const start=cur.clip?cur.t-duration*1000:cur.t
- marks=db.events.filter(([ms])=>start&&ms>=start&&ms<=start+duration*1000).map(([ms,k])=>[(ms-start)/1000,k])
- paint()
-}
-function load(row,blob){
- if(url)URL.revokeObjectURL(url);cur=row;tmp=[];el('empty').hidden=true;v.hidden=false;el('error').hidden=true
- cur.len=cur.clip?1800:Math.max(0,((cur.end||cur.t)-cur.t)/1000);el('path').textContent=cur.name
- v.src=blob?(url=URL.createObjectURL(blob)):encodeURIComponent(cur.name)
- build()
-}
-v.onloadedmetadata=()=>{build();v.ontimeupdate()};v.onerror=()=>{el('error').hidden=false}
-v.ontimeupdate=()=>{let d=Number.isFinite(v.duration)?v.duration:0;el('time').textContent=fmt(v.currentTime)+' / '+fmt(d);el('progress').style.width=(d?v.currentTime/d*100:0)+'%';let i=visible.findLastIndex(x=>x[0]<=v.currentTime);list.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('active',i===j))}
-rail.onclick=e=>{if(v.duration)v.currentTime=v.duration*(e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth}
-el('add').onclick=()=>{if(cur&&v.duration){tmp.push([v.currentTime,'mark']);paint()}}
-el('filter').onchange=paint
-el('save').onclick=()=>{let a=document.createElement('a');let link=URL.createObjectURL(new Blob(['\ufeff秒,時刻,イベント\r\n'+visible.map(([t,k])=>[t.toFixed(3),fmt(t),names[k]||''].join(',')).join('\r\n')],{type:'text/csv'}));a.href=link;a.download=cur.name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(link),1000)}
-el('pick').onchange=e=>{let f=e.target.files[0];if(!f)return;let m=f.name.match(/^(Clip )?(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-(\d\d)(?:-(\d{3}))?\./)
- let t=m?Date.parse(m[2]+'T'+m[3]+':'+m[4]+':'+m[5]+'.'+(m[6]||'000')):0
- files.selectedIndex=-1;load({name:f.name,t,clip:!!m?.[1],end:t},f)}
-db.files.forEach((f,i)=>files.add(new Option(f.name,i)));files.onchange=()=>load(db.files[files.value])
-if(db.files.length)load(db.files[0]);else{files.add(new Option('保存済みの録画なし'));paint()}
-</script></html>
+let db=__DATA__
+</script><script>__APP__</script></html>
