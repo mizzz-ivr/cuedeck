@@ -5,7 +5,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::windows::fs::OpenOptionsExt,
 };
-fn call(resource: &str, method: &str, args: Value) -> Res<Value> {
+pub(crate) fn call(resource: &str, method: &str, args: Value) -> Res<Value> {
     let mut f = OpenOptions::new()
         .read(true)
         .write(true)

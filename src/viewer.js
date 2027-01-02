@@ -4,7 +4,7 @@ const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.text
 const say=t=>$('feedback').textContent=t
 const names={hype:'盛り上がり',kill:'キル',headshot:'ヘッドショット',death:'デス',assist:'アシスト',mark:'マーク',match_start:'試合開始',match_end:'試合終了',spike_defused:'スパイク解除',spike_detonated:'スパイク爆発',dungeon_start:'秘境開始',dungeon_end:'秘境終了',battle_end:'戦闘終了',round_start:'ラウンド開始',round_end:'ラウンド終了',victory:'勝利',clutch:'クラッチ',goal:'ゴール',save:'セーブ',knockdown:'ノックダウン'}
 const colors={hype:'#ce94ff',kill:'#65f4c1',headshot:'#65f4c1',death:'#ff737d',assist:'#91afff',mark:'#ffce68'}
-const fmt=n=>new Date(Math.max(0,Number.isFinite(n)?n:0)*1000).toISOString().slice(n>=3600?11:14,19)
+const fmt=n=>(n>=3600?String(Math.floor(n/3600)).padStart(2,'0')+':':'')+new Date(Math.max(0,Number.isFinite(n)?n:0)*1000).toISOString().slice(14,19)
 let ws,ready=false,canCut=false,seq=0,cur,blobUrl,events=[],filter='all',selected=-1,until=0,writing=false
 const requests=new Map(), extras=new Map()
 function rpc(cmd,body={}){
@@ -20,7 +20,7 @@ if(match){
  ws.onopen=()=>ws.send(match[2])
  ws.onmessage=e=>{
   const msg=JSON.parse(e.data)
-  if(msg.ready){ready=true;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';if(cur)schedule();return}
+  if(msg.ready){ready=true;version=msg.version;startupUpdate();$('currentVersion').textContent='CueDeck v'+version;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';if(cur)schedule();return}
   const p=requests.get(msg.id);if(!p)return
   requests.delete(msg.id);if(msg.error)p.reject(Error(msg.error));else p.resolve(msg.result)
  }
@@ -34,6 +34,7 @@ function bounds(f,d){
  return [t,t+len*1000]
 }
 function title(f){
+ const seen=[...new Set(sessions(f).map(x=>x[2]))];if(seen.length)return seen.join(' / ')
  if(f.game)return f.game
  if(f.t){
  const [a,b]=bounds(f)
@@ -46,7 +47,7 @@ function title(f){
 function filters(){
  const g=$('game'),old=g.value;g.replaceChildren(new Option('全ゲーム',''))
  db.files.forEach(f=>f.title=title(f))
- for(const t of [...new Set(db.files.map(f=>f.title))].sort())g.add(new Option(t,t))
+ for(const t of [...new Set(db.files.flatMap(f=>f.title.split(' / ')))].sort())g.add(new Option(t,t))
  g.value=old;if(g.selectedIndex<0)g.selectedIndex=0
  library()
 }
@@ -57,14 +58,14 @@ function library(){
  observer.disconnect()
  const l=$('library'),q=$('query').value.trim().toLowerCase(),g=$('game').value,d=+$('days').value
  const date=new Date();date.setHours(0,0,0,0);date.setDate(date.getDate()+1-d)
- const rows=db.files.filter(f=>(!g||f.title===g)&&(!d||day(f)>=date)&&(f.title+' '+f.name).toLowerCase().includes(q))
+ const rows=db.files.filter(f=>(!favOnly||meta(f).star)&&(!g||f.title.split(' / ').includes(g))&&(!d||day(f)>=date)&&(f.title+' '+f.name+' '+(meta(f).tags||'')).toLowerCase().includes(q))
  $('total').textContent=rows.length+' 件';l.replaceChildren()
  for(const f of rows){
  const b=node('button'),pic=node('video'),body=node('div')
  pic.muted=true;pic.preload='metadata';pic.dataset.src=src(f);observer.observe(pic)
  b.title=f.name;b.classList.toggle('active',cur?.name===f.name&&!blobUrl);body.className='grow'
- body.append(node('b',f.title),node('small',f.name.split('/').pop()),node('small',day(f).toLocaleDateString('ja-JP')+' · '+Math.round(f.size/1048576)+' MB'))
- b.append(pic,body);b.onclick=()=>load(f);l.append(b)
+ body.append(node('b',(meta(f).star?'★ ':'')+f.title),node('small',f.name.split('/').pop()),node('small',day(f).toLocaleDateString('ja-JP')+' · '+Math.round(f.size/1048576)+' MB'))
+ if(meta(f).tags)body.append(node('small',meta(f).tags));b.append(pic,body);b.onclick=()=>load(f);l.append(b)
  }
  if(!rows.length)l.append(node('p',db.files.length?'該当する録画がありません':'録画が見つかりません。動画を開くか、録画フォルダーを指定してください。'))
 }
@@ -108,7 +109,7 @@ function schedule(){
  const p=JSON.parse(localStorage.getItem(id))
  if(Array.isArray(p)){peaks=p.filter(x=>Array.isArray(x)&&Number.isFinite(x[0])&&Number.isFinite(x[1]));showPeaks();return}
  }catch{}
- if(!ready||!canCut){state.textContent=ready?'FFmpeg が必要です':'ローカル接続待ち';return}
+ if(cur?.inUse){state.textContent='使用中：録画終了後に一覧を更新してください';return} if(!ready||!canCut){state.textContent=ready?'FFmpeg が必要です':'ローカル接続待ち';return}
  state.textContent=busy?'前の録画の解析待ち':'解析待ち'
  if(busy)return
  timer=setTimeout(async()=>{
@@ -153,7 +154,7 @@ for(const [id,name] of Object.entries({all:'全て',kill:'キル',death:'デス'
 }
 function load(f,file){
  if(blobUrl)URL.revokeObjectURL(blobUrl)
- cur=f;soundPlan=plans.get(key())||{audio:"all"};audioLabel();until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
+ cur=f;pendingSeek=null;star();band();soundPlan=plans.get(key())||{audio:"all"};audioLabel();until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
  $('empty').hidden=true;$('path').textContent=f.name;$('resolution').textContent=''
  v.src=blobUrl||src(f);v.playbackRate=parseFloat($('speed').value)
  say(file?'単体再生中。書き出すには録画フォルダーから開いてください。':'')
@@ -164,9 +165,11 @@ v.onloadedmetadata=()=>{
  v.ontimeupdate()
  $('resolution').textContent=v.videoWidth+' × '+v.videoHeight
  if(Number.isFinite(v.duration))cur.duration=v.duration
+ band();currentTitle();if(pendingSeek!=null){v.currentTime=pendingSeek;pendingSeek=null;play()}
  $('a').value=0;$('b').value=Math.min(30,v.duration||30).toFixed(2);paint()
 }
 v.ontimeupdate=()=>{
+ currentTitle()
  $('time').textContent=fmt(v.currentTime)+' / '+fmt(v.duration)
  $('progress').style.width=(v.duration?v.currentTime/v.duration*100:0)+'%'
  if(until&&v.currentTime>=until){v.pause();until=0}
@@ -201,7 +204,7 @@ $('audio').onclick=async()=>{
  try{
  const data=await rpc('audioInfo',{name:f.name})
  if(cur!==f)return
- info=data;activeFile=f
+ info=data;activeFile=f;silences=structuredClone(soundPlan.silence||[]);showSilences()
  const p=soundPlan
  const keep=p.audio==='mute'?[]:p.keep||data.tracks.map((_,i)=>i)
  $('channels').replaceChildren()
@@ -210,6 +213,10 @@ $('audio').onclick=async()=>{
  box.type='checkbox';box.value=i;box.checked=keep.includes(i);box.onchange=updateAudio
  const title=t.tags?.title
  label.append(box,node('span','音声 '+(i+1)+(title?'　'+title:'')),node('small',(t.codec_name||'')+' · '+(t.channels||'?')+'ch'))
+ const vol=node('input'),sil=node('button','区間消音')
+ vol.type='number';vol.min=0;vol.max=200;vol.value=p.gain?.[i]??100;vol.dataset.track=i;vol.setAttribute('aria-label','音声'+(i+1)+'の音量 %')
+ sil.type='button';sil.onclick=e=>{e.preventDefault();const r=range();if(r&&silences.length<32){silences.push({id:i,a:r.a,b:r.b});showSilences()}}
+ label.append(vol,node('small','%'),sil)
  $('channels').append(label)
  })
  $('layout').value=p.audio==='combine'?'combine':'selected'
@@ -217,7 +224,7 @@ $('audio').onclick=async()=>{
  const pick=b.dataset.pick
  b.disabled=!!pick&&pick!=='all'&&pick.split(',').some(x=>+x>=data.tracks.length)
  b.onclick=()=>{
- for(const c of $('channels').querySelectorAll('input'))c.checked=pick==='all'||pick.split(',').includes(c.value)
+ for(const c of $('channels').querySelectorAll('input[type=checkbox]'))c.checked=pick==='all'||pick.split(',').includes(c.value)
  updateAudio()
  }
  }
@@ -229,7 +236,12 @@ $('discard').onclick=()=>$('sound').close()
 $('applyAudio').onclick=()=>{
  if(activeFile!==cur)return
  const keep=chosen()
- soundPlan=keep.length?{audio:keep.length>1?$('layout').value:'selected',keep,stamp:info.stamp}:{audio:'mute'}
+ const gain={}
+ for(const input of $('channels').querySelectorAll('[data-track]')){
+ if(input.value===''||!input.checkValidity()){$('mixHint').textContent='音量は0〜200%の整数を指定してください';return}
+ gain[input.dataset.track]=+input.value
+ }
+ soundPlan=keep.length?{audio:keep.length>1?$('layout').value:'selected',keep,gain,silence:silences,stamp:info.stamp}:{audio:'mute'}
  plans.set(key(),soundPlan);audioLabel();$('sound').close()
 }
 function range(){
@@ -245,7 +257,7 @@ $('export').onclick=async()=>{
  try{const path=await rpc('export',r);say('保存しました　'+path);await refresh()}catch(e){say(e.message)}finally{writing=false;$('export').disabled=false}
 }
 async function refresh(){
- try{db=await rpc('refresh');filters();if(!cur&&db.files.length)load(db.files[0]);else paint()}catch(e){say(e.message)}
+ try{db=await rpc('refresh');if(cur&&!blobUrl){const held=cur.inUse;Object.assign(cur,db.files.find(f=>f.name===cur.name)||{});if(held&&!cur.inUse)schedule()}filters();band();storageView();if(!cur&&db.files.length)load(db.files[0]);else paint()}catch(e){say(e.message)}
 }
 $('refresh').onclick=refresh
 $('save').onclick=()=>{
@@ -261,7 +273,7 @@ function openFile(f){
 $('pick').onchange=e=>openFile(e.target.files[0])
 window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();openFile(e.dataTransfer.files[0])}
 window.onkeydown=e=>{
- if($('rulesPanel').open||$('sound').open||$('panel').open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|VIDEO/.test(e.target.tagName))return
+ if($('desk').open||$('rulesPanel').open||$('sound').open||$('panel').open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|VIDEO/.test(e.target.tagName))return
  const id=({' ':'play',m:'add',i:'in',o:'out','[':'prev',']':'next',arrowleft:'back',arrowright:'ahead'})[e.key.toLowerCase()]
  if(id){e.preventDefault();$(id).click()}
 }
@@ -298,12 +310,12 @@ for(const [id,cmd] of Object.entries({start:'start',stop:'stop',apply:'tracks',l
  await studio();if(cmd==='stop')await refresh()
  }
 }
-filters();if(db.files.length)load(db.files[0]);else paint()
+
 const titles={
  'valorant-win64-shipping.exe':'VALORANT','genshinimpact.exe':'原神','client-win64-shipping.exe':'鳴潮','gakumas.exe':'学園アイドルマスター（学マス）','silverpalaceclient-win64-shipping.exe':'白銀の城','starrail.exe':'崩壊：スターレイル','zenlesszonezero.exe':'ゼンレスゾーンゼロ','r5apex.exe':'Apex Legends','r5apex_dx12.exe':'Apex Legends DX12','league of legends.exe':'League of Legends','overwatch.exe':'Overwatch 2','cs2.exe':'Counter-Strike 2','fortniteclient-win64-shipping.exe':'Fortnite','streetfighter6.exe':'ストリートファイター6','tslgame.exe':'PUBG','javaw.exe':'Minecraft Java','umamusume.exe':'ウマ娘'}
 const ruleLabels={inherit:'共通設定',manual:'手動のみ',game:'ゲーム起動中',both:'ゲーム＋VC',vc:'VC参加中',either:'ゲームまたはVC',off:'検出対象外'}
 let settings,draft,baseGames,gamePage=0,individual=false,activeExe='',armed=false,checking=false
-const titleFor=n=>titles[n.toLowerCase()]||n.slice(0,-4)
+const titleFor=n=>n.toLowerCase()==='gakumas.exe'?'学マス':titles[n.toLowerCase()]||n.slice(0,-4)
 const dirtyRules=()=>JSON.stringify(draft)!==JSON.stringify(settings?.config)
 const ruleNote=t=>$('ruleNotice').textContent=t
 function ruleOptions(el,value,global){
@@ -319,7 +331,7 @@ function drawGames(){
  const text=$('findGame').value.trim().toLowerCase(),rows=$('ruleRows')
  rows.replaceChildren()
  const all=[...new Set([...Object.keys(draft.rules),...settings.games])]
- const filtered=all.filter(n=>(!individual||Object.hasOwn(draft.rules,n))&&(n+' '+titleFor(n)).toLowerCase().includes(text))
+ const filtered=all.filter(n=>(!individual||(Object.hasOwn(draft.rules,n)||draft.profiles?.[n]))&&(n+' '+titleFor(n)+' '+(titles[n.toLowerCase()]||'')).toLowerCase().includes(text))
  const weight=n=>n.toLowerCase()===activeExe?0:Object.hasOwn(draft.rules,n)?1:titles[n.toLowerCase()]?2:3
  filtered.sort((a,b)=>weight(a)-weight(b))
  const last=Math.max(0,Math.ceil(filtered.length/20)-1)
@@ -336,9 +348,11 @@ function drawGames(){
  else draft.rules[exe]=select.value
  ruleNote('未保存の変更があります')
  }
- row.append(body,select)
+ const quality=node('button',draft.profiles?.[exe]?draft.profiles[exe].fps+'fps 設定済':'画質')
+ quality.onclick=()=>editQuality(exe)
+ row.append(body,quality,select)
  if(!baseGames.has(exe)){
- const remove=node('button','削除');remove.onclick=()=>{delete draft.rules[exe];drawGames();ruleNote('保存すると登録が解除されます')};row.append(remove)
+ const remove=node('button','削除');remove.onclick=()=>{delete draft.rules[exe];if(draft.profiles)delete draft.profiles[exe];drawGames();ruleNote('保存すると登録が解除されます')};row.append(remove)
  }
  rows.append(row)
  }
@@ -399,4 +413,205 @@ $('watch').onclick=async()=>{
  if(!armed&&dirtyRules())return ruleNote('先に保存してください')
  if(!armed&&!confirm('Streamlabs の現在のシーンを録画します。映り込みと音声の設定を確認しましたか？'))return
  try{const s=await rpc('watch',{enabled:!armed});armed=s.armed;showDetection(s)}catch(e){ruleNote(e.message)}
+}
+
+let favOnly=false, queue=[],pendingSeek=null,version='',silences=[]
+const catalogKey=f=>'cue:meta:'+f.name
+function meta(f){
+ try{return JSON.parse(localStorage.getItem(catalogKey(f))||'{}')||{}}catch{return {}}
+}
+function remember(f,change){
+ try{localStorage.setItem(catalogKey(f),JSON.stringify({...meta(f),...change}));library();star();return true}
+ catch{say('ブラウザーに保存できませんでした');return false}
+}
+function star(){$('favorite').textContent=cur&&meta(cur).star?'★':'☆'}
+$('favorite').onclick=()=>{if(cur&&!blobUrl)remember(cur,{star:!meta(cur).star})}
+$('onlyFav').onclick=()=>{favOnly=!favOnly;$('onlyFav').classList.toggle('selected',favOnly);library()}
+$('setTags').onclick=()=>{if(cur&&remember(cur,{tags:$('tagText').value.trim()}))notice('保存しました')}
+const notice=text=>$('deskMsg').textContent=text
+const stampText=t=>new Date(t).toLocaleString('ja-JP',{hour12:false})
+const sessions=f=>(f?.sessions||[]).map(([a,b,n,est])=>[a,b,titleFor(n),est])
+function skipTo(f,seconds){
+ $('desk').close()
+ if(cur?.name===f.name&&!blobUrl&&v.readyState){v.currentTime=seconds;play()}
+ else{load(f);pendingSeek=seconds}
+}
+function band(){
+ const el=$('gameBand');el.replaceChildren()
+ const seg=sessions(cur);el.hidden=!seg.length
+ if(!seg.length||!Number.isFinite(v.duration))return
+ const [start,end]=bounds(cur,v.duration)
+ for(const [a,b,n,est] of seg){
+ const x=Math.max(start,a),y=Math.min(b,end);if(y<=x)continue
+ const btn=node('button',n+(est?' · 推定':''))
+ btn.title=fmt((x-start)/1000)+' – '+fmt((y-start)/1000)+' '+btn.textContent
+ Object.assign(btn.style,{left:(x-start)*100/(end-start)+'%',width:(y-x)*100/(end-start)+'%',background:'hsl('+(150+n.codePointAt(0)%105)+' 43% 24%)'})
+ btn.onclick=()=>skipTo(cur,(x-start)/1000);el.append(btn)
+ }
+}
+function currentTitle(){
+ const t=cur?bounds(cur,v.duration)[0]+v.currentTime*1000:0
+ const s=sessions(cur).find(([a,b])=>a<=t&&t<b)
+ $('playingGame').textContent=s?s[2]+(s[3]?' · 推定':''):cur?.game?cur.game+' · 録画名':cur?'区間未判定':''
+}
+function dayText(date){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')}
+function historyView(){
+ const from=$('since').value?+new Date($('since').value+'T00:00:00'):-Infinity
+ const to=$('through').value?+new Date($('through').value+'T00:00:00')+86400000:Infinity
+ const panel=$('periods');panel.replaceChildren()
+ const totals=new Map(),entries=[]
+ for(const f of db.files){
+ if(f.clip||!f.t||f.name.startsWith('Clips/'))continue
+ const end=f.duration?f.t+f.duration*1000:f.end
+ if(f.t>=to||end<=from)continue
+ for(const [a,b,n,est] of sessions(f)){
+ const x=Math.max(a,from,f.t),y=Math.min(b,to,end)
+ if(y<=x)continue
+ totals.set(n,(totals.get(n)||0)+y-x)
+ entries.push([x,n+'　'+(est?'推定':'検出'),stampText(x)+' 〜 '+stampText(y)+'　'+fmt((y-x)/1000),f])
+ }
+ if(!sessions(f).length){
+ const points=new Map()
+ for(const [t,n] of db.games)if(t>=Math.max(f.t,from)&&t<Math.min(end,to)&&!points.has(n))points.set(n,t)
+ for(const [n,t] of points)entries.push([t,n+' ・イベント記録',stampText(t)+'　区間不明',f])
+ if(!points.size)entries.push([Math.max(f.t,from),f.game?f.game+' ・録画名':'タイトル未判定',stampText(f.t)+'　'+f.name,f])
+ }
+ }
+ $('summary').textContent=from>=to?'日付を確認してください':Array.from(totals,([n,ms])=>n+' '+fmt(ms/1000)).join('　 /　 ')||'時間を集計できる区間はありません'
+ for(const [t,n,label,f] of entries.sort((a,b)=>b[0]-a[0])){
+ const row=node('button');row.className='entry';row.append(node('span',n),node('small',label),node('b','▶'))
+ row.onclick=()=>skipTo(f,(t-f.t)/1000);panel.append(row)
+ }
+}
+for(const [id,count] of [['today',1],['week',7],['always',0]])$(id).onclick=()=>{
+ const d=new Date();$('through').value=count?dayText(d):'';d.setDate(d.getDate()+1-count);$('since').value=count?dayText(d):'';historyView()
+}
+$('since').onchange=$('through').onchange=historyView
+function reel(){
+ const el=$('parts');el.replaceChildren()
+ let seconds=0
+ queue.forEach((r,i)=>{
+ const row=node('div');row.className='entry';seconds+=r.b-r.a
+ row.append(node('span',r.name),node('small',fmt(r.a)+' 〜 '+fmt(r.b)))
+ for(const [label,dir] of [['↑',-1],['↓',1],['外す',0]]){
+ const btn=node('button',label);btn.disabled=i+dir<0||i+dir>=queue.length
+ btn.onclick=()=>{if(dir)queue.splice(i+dir,0,queue.splice(i,1)[0]);else queue.splice(i,1);reel()};row.append(btn)
+ }
+ el.append(row)
+ })
+ $('reelCount').textContent=queue.length+' 区間　'+fmt(seconds)
+ $('join').disabled=writing||queue.length===0||seconds>1800||queue.length>24
+}
+$('resetReel').onclick=()=>{queue=[];reel()}
+$('enqueue').onclick=()=>{
+ const r=range();if(!r||blobUrl||queue.length>=24)return notice('録画一覧で区間を指定してください。最大24区間です。')
+ queue.push(r);reel();notice('区間を追加しました')
+}
+$('generate').onclick=()=>{
+ if(!cur||blobUrl||!Number.isFinite(v.duration))return notice('録画を選択してください')
+ if(busy)return notice('音声の解析が完了してから追加してください')
+ const pre=+$('lead').value,post=+$('trail').value,what=$('what').value
+ if(!(pre>=1&&pre<=60&&post>=1&&post<=60))return notice('前後は各1〜60秒で指定してください')
+ const [a,b]=bounds(cur,v.duration)
+ const points=db.events.filter(([t])=>cur.t&&t>=a&&t<=b).map(([t,k])=>[(t-a)/1000,k]).concat(localMarks(),peaks.filter(x=>x[1]>=+$('level').value).map(x=>[x[0],'hype']))
+ const spans=[]
+ for(const [t,k] of points.sort((x,y)=>x[0]-y[0])){
+ if(!['mark','kill','headshot','hype'].includes(k)||what!=='all'&&what!==(k==='headshot'?'kill':k))continue
+ const x=Math.max(0,t-pre),y=Math.min(v.duration,t+post)
+ if(y<=x)continue
+ if(spans.length&&spans.at(-1).b>=x)spans.at(-1).b=y
+ else spans.push({a:x,b:y,name:cur.name,...soundPlan})
+ }
+ const fresh=spans.filter(r=>!queue.some(x=>x.name===r.name&&r.a===x.a&&r.b===x.b)).slice(0,24-queue.length)
+ queue.push(...fresh);reel();notice(fresh.length+' 区間を追加しました（最大24区間）')
+}
+$('join').onclick=async()=>{
+ if(writing||!queue.length)return
+ writing=true;reel();$('export').disabled=true;notice('結合中… 完了まで CueDeck を閉じないでください')
+ try{const path=await rpc('montage',{parts:queue});notice('保存しました　'+path);say('保存しました　'+path);await refresh()}catch(e){notice(e.message)}
+ finally{writing=false;reel();$('export').disabled=false}
+}
+const gib=1024**3
+function quota(){try{return +localStorage.getItem('cue:quota')||100}catch{return 100}}
+function storageView(){
+ const cap=quota(),total=db.files.reduce((a,f)=>a+f.size,0),over=total-cap*gib
+ $('quotaButton').textContent='容量 '+(total/gib).toFixed(1)+' / '+cap+' GiB';$('quotaButton').classList.toggle('hot',over>0)
+ $('quota').value=cap;$('used').value=Math.min(100,total*100/(cap*gib))
+ $('storageInfo').textContent=over>0?'上限を '+(over/gib).toFixed(2)+' GiB 超えています':'上限内です。整理は不要です'
+ const el=$('oldFiles');el.replaceChildren()
+ if(over<=0)return
+ for(const f of db.files.slice().sort((a,b)=>a.end-b.end)){
+ if(f.inUse||meta(f).star||f.name.includes('/')||f.name===cur?.name||f.end>Date.now()-3600000||queue.some(x=>x.name===f.name))continue
+ const row=node('div'),btn=node('button','ごみ箱へ…');row.className='entry'
+ row.append(node('span',f.name),node('small',(f.size/gib).toFixed(2)+' GiB'),btn);el.append(row)
+ btn.onclick=async()=>{
+ if(writing||meta(f).star||cur?.name===f.name||!confirm(f.name+' をごみ箱へ移動しますか？'))return
+ btn.disabled=true
+ try{await rpc('recycle',{name:f.name,size:f.size,end:f.end});await refresh();storageView();notice('移動しました')}catch(e){notice(e.message)}finally{btn.disabled=false}
+ }
+ }
+ if(!el.children.length)el.append(node('small','現在、移動できる候補はありません。'))
+}
+$('saveQuota').onclick=()=>{
+ const n=+$('quota').value;if(!Number.isInteger(n)||n<1||n>99999)return notice('1〜99999 GiB の整数を指定してください')
+ localStorage.setItem('cue:quota',n);storageView();notice('保存しました')
+}
+function openDesk(id){
+ notice('')
+ for(const x of $('desk').querySelectorAll('section'))x.hidden=x.id!==id
+ for(const x of $('desk').querySelectorAll('[data-tab]'))x.classList.toggle('selected',x.dataset.tab===id)
+ if(id==='past')historyView()
+ if(id==='reel')reel()
+ if(id==='space')storageView()
+ if(id==='meta'){
+ $('metaFile').textContent=cur?.name||'録画を選択してください'
+ $('tagText').value=cur?meta(cur).tags||'':''
+ $('setTags').disabled=!cur||!!blobUrl
+ }
+ if(!$('desk').open)$('desk').showModal()
+}
+for(const b of $('desk').querySelectorAll('[data-tab]'))b.onclick=()=>openDesk(b.dataset.tab)
+for(const [id,tab] of Object.entries({pastOpen:'past',reelOpen:'reel',quotaButton:'space',tagsOpen:'meta'}))$(id).onclick=()=>openDesk(tab)
+$('deskClose').onclick=()=>$('desk').close()
+function showSilences(){
+ const el=$('silences');el.replaceChildren()
+ silences.forEach(({id,a,b},i)=>{
+ const btn=node('button','音声 '+(id+1)+'　'+fmt(a)+'〜'+fmt(b)+' ×')
+ btn.onclick=()=>{silences.splice(i,1);showSilences()};el.append(btn)
+ })
+}
+
+filters();if(db.files.length)load(db.files[0]);else paint();storageView()
+function editQuality(exe){
+ const q=draft.profiles?.[exe]||{fps:60,cqp:22,kbps:12000}
+ $('qualityName').textContent=titleFor(exe)+' ・録画画質'
+ $('qualityFps').value=q.fps;$('qualityCqp').value=q.cqp;$('qualityRate').value=q.kbps
+ $('qualityBox').showModal()
+ $('qualityCancel').onclick=()=>$('qualityBox').close()
+ const finish=()=>{$('qualityBox').close();drawGames();ruleNote('「設定を保存」で次回の録画に反映します')}
+ $('qualityReset').onclick=()=>{if(draft.profiles)delete draft.profiles[exe];finish()}
+ $('qualitySave').onclick=()=>{
+ for(const id of ['qualityCqp','qualityRate']){$(id).required=true;if(!$(id).reportValidity())return}
+ draft.profiles??={};draft.profiles[exe]={fps:+$('qualityFps').value,cqp:+$('qualityCqp').value,kbps:+$('qualityRate').value};finish()
+ }
+}
+async function checkRelease(auto){
+ $('checkUpdates').disabled=true
+ if(!auto)notice('GitHub を確認しています…')
+ try{
+ const r=await rpc('checkUpdates')
+ localStorage.setItem('cue:updateDate',dayText(new Date()))
+ localStorage.setItem('cue:available',r.version)
+ if(r.newer){$('info').textContent='更新あり v'+r.version;$('info').onclick=()=>openDesk('updates')}
+ if(!auto)notice(r.newer?'v'+r.version+' が利用可能です':'最新版を使用しています')
+ }catch(e){if(!auto)notice(e.message)}
+ finally{$('checkUpdates').disabled=false}
+}
+$('checkUpdates').onclick=()=>checkRelease(false)
+$('autoUpdates').onchange=()=>localStorage.setItem('cue:updates',String($('autoUpdates').checked))
+function startupUpdate(){
+ try{
+ $('autoUpdates').checked=localStorage.getItem('cue:updates')==='true'
+ if($('autoUpdates').checked&&localStorage.getItem('cue:updateDate')!==dayText(new Date()))setTimeout(()=>checkRelease(true),3000)
+ }catch{}
 }

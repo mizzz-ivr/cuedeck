@@ -107,14 +107,30 @@ fn audio_args(q: &Value, count: usize) -> Res<Vec<String>> {
             if ids.is_empty() || ids.len() > 64 {
                 return Err("音声は1〜64本を選択してください".into());
             }
-            if q["audio"] == "combine" && ids.len() > 1 {
+            if q.get("gain").is_some() || q.get("silence").is_some() {
+                let mut filters = vec![];
+                let mut maps = vec![];
+                for id in &ids {
+                    filters.push(format!("[0:a:{id}]{}[t{id}]", volume(q, *id)?));
+                    maps.push(format!("[t{id}]"))
+                }
+                if q["audio"] == "combine" && ids.len() > 1 {
+                    filters.push(format!(
+                        "{}amix=inputs={}:normalize=1[mixed]",
+                        maps.concat(),
+                        ids.len()
+                    ));
+                    maps = vec!["[mixed]".to_string()];
+                }
+                args.extend(["-filter_complex".into(), filters.join(";")]);
+                for m in maps {
+                    args.extend(["-map".into(), m])
+                }
+            } else if q["audio"] == "combine" && ids.len() > 1 {
                 let inputs = ids.iter().map(|i| format!("[0:a:{i}]")).collect::<String>();
                 args.extend([
                     "-filter_complex".into(),
-                    format!(
-                        "{inputs}amix=inputs={}:duration=longest:normalize=1[mixed]",
-                        ids.len()
-                    ),
+                    format!("{inputs}amix=inputs={}:normalize=1[mixed]", ids.len()),
                     "-map".into(),
                     "[mixed]".into(),
                 ]);
@@ -148,6 +164,212 @@ fn select_audio() {
         assert!(audio_args(&q, 4).is_err());
     }
 }
+fn volume(q: &Value, i: u64) -> Res<String> {
+    let gain = q["gain"]
+        .get(i.to_string())
+        .map_or(Some(100), Value::as_u64)
+        .filter(|x| *x <= 200)
+        .ok_or("音量は0〜200%")?;
+    let mut f = format!("volume={:.2}", gain as f64 / 100.);
+    if let Some(ranges) = q["silence"].as_array() {
+        if ranges.len() > 32 {
+            return Err("ミュートは32区間まで".into());
+        }
+        for m in ranges {
+            if m["id"].as_u64() != Some(i) {
+                continue;
+            }
+            let start = q["a"].as_f64().ok_or("IN")?;
+            let a = (m["a"].as_f64().ok_or("mute")? - start).max(0.);
+            let b = m["b"].as_f64().ok_or("mute")? - start;
+            if b > a {
+                f.push_str(&format!(",volume=0:enable='between(t,{a:.4},{b:.4})'"))
+            }
+        }
+    }
+    Ok(f)
+}
+fn montage(root: &Path, q: &Value) -> Res<Value> {
+    let parts = q["parts"]
+        .as_array()
+        .filter(|p| !p.is_empty() && p.len() <= 24)
+        .ok_or("1〜24区間を指定してください")?;
+    let mut cmd = Command::new(tool("ffmpeg.exe").ok_or("FFmpeg が必要です")?);
+    cmd.creation_flags(0x08000000).args([
+        "-nostdin",
+        "-n",
+        "-v",
+        "error",
+        "-filter_complex_threads",
+        "2",
+    ]);
+    let (mut graph, mut links, mut sum) = (String::new(), String::new(), 0.);
+    for (k, r) in parts.iter().enumerate() {
+        let file = input(root, r)?;
+        let meta = inspect_audio(&file)?;
+        let count = meta["tracks"].as_array().ok_or("tracks")?.len();
+        let a = r["a"].as_f64().ok_or("IN")?;
+        let len = r["b"].as_f64().ok_or("OUT")? - a;
+        sum += len;
+        if a < 0. || !(0.1..=1800.).contains(&len) || sum > 1800. {
+            return Err("合計30分以内で指定してください".into());
+        }
+        cmd.args([
+            "-threads",
+            "1",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,matroska,webm",
+            "-ss",
+            &format!("{a:.4}"),
+            "-t",
+            &format!("{len:.4}"),
+            "-i",
+        ])
+        .arg(file);
+        graph+=&format!("[{k}:v:0]setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{k}];");
+        let ids = match r["audio"].as_str() {
+            Some("mute") => vec![],
+            Some("all" | "mix") => {
+                if count == 0 {
+                    vec![]
+                } else {
+                    vec![0]
+                }
+            }
+            Some("selected" | "combine") => {
+                if r["stamp"] != meta["stamp"] {
+                    return Err("録画が更新されました。選択し直してください".into());
+                }
+                audio_args(r, count)?;
+                r["keep"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_u64().unwrap())
+                    .collect()
+            }
+            _ => return Err("音声の設定を確認してください".into()),
+        };
+        let mut inputs = String::new();
+        for i in &ids {
+            graph+=&format!("[{k}:a:{i}]asetpts=PTS-STARTPTS,{},aresample=48000,aformat=channel_layouts=stereo[s{k}_{i}];",volume(r,*i)?);
+            inputs += &format!("[s{k}_{i}]");
+        }
+        if ids.is_empty() {
+            graph += "anullsrc=r=48000:cl=stereo,";
+        } else {
+            graph += &format!("{inputs}amix=inputs={}:normalize=1,apad,", ids.len());
+        }
+        graph += &format!("atrim=duration={len:.4}[a{k}];");
+        links += &format!("[v{k}][a{k}]");
+    }
+    graph += &format!("{links}concat=n={}:v=1:a=1[outv][outa]", parts.len());
+    let dir = root.join("Clips");
+    fs::create_dir_all(&dir)?;
+    if !dir.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err("Clips folder".into());
+    }
+    let name = format!(
+        "Highlights_{}.mp4",
+        chrono::Local::now().format("%Y%m%d_%H%M%S_%3f")
+    );
+    cmd.args([
+        "-filter_complex",
+        &graph,
+        "-map",
+        "[outv]",
+        "-map",
+        "[outa]",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "18",
+        "-preset",
+        "veryfast",
+        "-threads",
+        "3",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+    ])
+    .arg(dir.join(&name));
+    if !cmd.output()?.status.success() {
+        return Err("結合できませんでした。動画の形式と空き容量を確認してください".into());
+    }
+    Ok(json!(format!("Clips/{name}")))
+}
+
+fn recycle(root: &Path, q: &Value) -> Res<Value> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows::{
+        core::HSTRING,
+        Win32::{
+            System::Com::*,
+            UI::{Shell::*, WindowsAndMessaging::*},
+        },
+    };
+    let p = input(root, q)?;
+    if p.parent() != Some(root)
+        || !root.is_absolute()
+        || p.symlink_metadata()?.file_attributes() & 0x400 != 0
+        || p.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("VCPart_")
+    {
+        return Err("直下の通常録画のみ整理できます".into());
+    }
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(5)
+        .open(&p)
+        .map_err(|_| "使用中の録画です")?;
+    let m = lock.metadata()?;
+    let modified = m.modified()?;
+    if modified.elapsed()?.as_secs() < 3600
+        || q["size"] != m.len()
+        || q["end"] != modified.duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64
+    {
+        return Err("更新直後または変更された録画は移動できません".into());
+    }
+    unsafe {
+        let msg=HSTRING::from(format!("次の録画をごみ箱へ移動しますか？\n{}\n\nWindows で完全削除を求められた場合はキャンセルしてください。",p.display()));
+        if MessageBoxW(
+            None,
+            &msg,
+            &HSTRING::from("CueDeck ・録画の整理"),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+        ) != IDYES
+        {
+            return Err("キャンセルしました".into());
+        }
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let res = (|| -> Res<Value> {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+            op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_ALLOWUNDO | FOF_WANTNUKEWARNING)?;
+            let item: IShellItem =
+                SHCreateItemFromParsingName(&HSTRING::from(p.as_os_str()), None)?;
+            op.DeleteItem(&item, None)?;
+            op.PerformOperations()?;
+            if op.GetAnyOperationsAborted()?.as_bool() || p.exists() {
+                return Err("移動は完了していません".into());
+            }
+            Ok(json!(true))
+        })();
+        CoUninitialize();
+        res
+    }
+}
+
 fn export(root: &Path, q: &Value) -> Res<Value> {
     let p = input(root, q)?;
     let a = q["a"].as_f64().ok_or("IN")?;
@@ -223,6 +445,9 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
 pub fn handle(root: &Path, q: &Value) -> Res<Value> {
     match q["cmd"].as_str() {
         Some("audioInfo") => inspect_audio(&input(root, q)?),
+        Some("montage") => montage(root, q),
+        Some("checkUpdates") => crate::update::check(),
+        Some("recycle") => recycle(root, q),
         Some("export") => export(root, q),
         Some("refresh") => events::index(root, events::collect()?),
         Some("mark") => {
@@ -253,7 +478,7 @@ pub fn serve(root: &Path, listener: TcpListener, key: &str) -> Res<()> {
         ws.get_mut()
             .set_read_timeout(Some(Duration::from_secs(3600 * 12)))?;
         ws.send(Message::Text(
-            json!({"ready":true,"ffmpeg":tool("ffmpeg.exe").is_some()})
+            json!({"version":env!("CARGO_PKG_VERSION"),"ready":true,"ffmpeg":tool("ffmpeg.exe").is_some()})
                 .to_string()
                 .into(),
         ))?;

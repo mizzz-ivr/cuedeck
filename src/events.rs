@@ -223,13 +223,22 @@ fn scan(root: &Path, dir: &Path, rows: &mut Vec<Value>) -> Res<()> {
             .strip_prefix(root)?
             .to_string_lossy()
             .replace('\\', "/");
-        rows.push(json!({"name":rel,"t":t,"end":end,"clip":clip,"size":m.len(),"game":crate::games::game(&rel)}));
+        use std::os::windows::fs::OpenOptionsExt;
+        let busy = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(5)
+            .open(&path)
+            .is_err();
+        rows.push(json!({"name":rel,"inUse":busy,"t":t,"end":end,"clip":clip,"size":m.len(),"game":crate::games::game(&rel)}));
     }
     Ok(())
 }
 pub fn index(root: &Path, mut ev: Events) -> Res<Value> {
     let mut rows = vec![];
     scan(root, root, &mut rows)?;
+    if !cfg!(test) {
+        crate::history::add(&mut rows);
+    }
     rows.sort_by_key(|v| {
         std::cmp::Reverse(if v["t"] == 0 {
             v["end"].as_i64()
@@ -241,7 +250,7 @@ pub fn index(root: &Path, mut ev: Events) -> Res<Value> {
         .iter()
         .filter_map(|v| v["t"].as_i64().filter(|t| *t > 0))
         .min();
-    let games = if let Some(t) = first.filter(|_| !cfg!(test)) {
+    let mut games = if let Some(t) = first.filter(|_| !cfg!(test)) {
         crate::games::import(
             &home().join(r"Overwolf\Log\Apps\Outplayed"),
             &mut ev,
@@ -251,6 +260,20 @@ pub fn index(root: &Path, mut ev: Events) -> Res<Value> {
     } else {
         vec![]
     };
+    let windows: Vec<_> = rows
+        .iter()
+        .filter_map(|f| {
+            let start = f["t"].as_i64().filter(|v| *v > 0)?;
+            Some(if f["clip"] == true {
+                (start - 1800000, start)
+            } else {
+                (start, f["end"].as_i64()?.min(start + 86400000))
+            })
+        })
+        .collect();
+    let recorded = |t: i64| windows.iter().any(|(a, b)| *a <= t && t <= *b);
+    games.retain(|(t, _)| recorded(*t));
+    ev.retain(|(t, _)| recorded(*t));
     let mut list = Vec::new();
     for (ms, label) in &ev {
         if label == "headshot"

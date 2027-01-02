@@ -43,13 +43,13 @@ GTA5.exe";
 fn bin() -> PathBuf {
     home().join(r"VCRecorder\bin")
 }
-fn linked() -> bool {
+pub fn linked() -> bool {
     bin().join("cuedeck-rules-v1").is_file()
 }
 fn file() -> PathBuf {
     data().join("recording.json")
 }
-fn valid(name: &str) -> bool {
+pub fn valid(name: &str) -> bool {
     name.len() <= 240
         && name.len() > 4
         && name == name.trim()
@@ -66,6 +66,14 @@ fn validate(c: &Value, local: bool) -> Res<()> {
     {
         return Err("録画条件が無効です".into());
     }
+    if let Some(profiles) = c.get("profiles") {
+        for (exe, p) in profiles.as_object().ok_or("profiles")? {
+            if !valid(exe) {
+                return Err("exe".into());
+            }
+            crate::quality::validate(p)?;
+        }
+    }
     let mut seen = HashSet::new();
     for (exe, rule) in c["rules"].as_object().ok_or("rules")? {
         if !valid(exe)
@@ -78,7 +86,7 @@ fn validate(c: &Value, local: bool) -> Res<()> {
     }
     Ok(())
 }
-fn config() -> Res<Value> {
+pub fn config() -> Res<Value> {
     let v = if file().exists() {
         serde_json::from_slice(&fs::read(file())?)?
     } else if linked() {
@@ -89,7 +97,7 @@ fn config() -> Res<Value> {
     validate(&v, linked())?;
     Ok(v)
 }
-fn catalog() -> Vec<String> {
+pub fn catalog() -> Vec<String> {
     let list = if linked() {
         fs::read_to_string(bin().join("games.txt")).unwrap_or_default()
     } else {
@@ -204,6 +212,7 @@ pub struct Session {
     lock: Option<fs::File>,
     owned: bool,
     hold: bool,
+    journal: crate::history::Journal,
 }
 impl Session {
     pub fn tick(&mut self, q: &Value) -> Res<Value> {
@@ -233,28 +242,42 @@ impl Session {
             let state = studio::handle(&json!({"cmd":"studio"}))?;
             if self.owned && state["record"] == "offline" {
                 self.owned = false;
+                let _ = crate::quality::restore();
                 self.hold = true
             } else if !self.owned && state["record"] == "offline" && state["stream"] == "offline" {
                 self.hold = true;
-                studio::handle(&json!({"cmd":"start"}))?;
+                if let Some(name) = s["active"].as_str() {
+                    crate::quality::apply(name)?
+                }
+                if let Err(e) = studio::handle(&json!({"cmd":"start"})) {
+                    let _ = crate::quality::restore();
+                    return Err(e);
+                }
                 self.owned = true;
                 self.hold = false;
             } else if !self.owned {
                 self.hold = true
             }
         }
+        self.journal.sample(if self.owned {
+            s["active"].as_str()
+        } else {
+            None
+        });
         s["owned"] = json!(self.owned);
         s["hold"] = json!(self.hold);
         s["armed"] = json!(true);
         Ok(s)
     }
     fn stop(&mut self) -> Res<()> {
+        self.journal.sample(None);
         if self.owned {
             let state = studio::handle(&json!({"cmd":"studio"}))?;
             if state["record"] == "recording" {
                 studio::handle(&json!({"cmd":"stop"}))?;
             }
             self.owned = false;
+            let _ = crate::quality::restore();
         }
         Ok(())
     }

@@ -5,9 +5,12 @@ mod deck;
 mod events;
 mod games;
 mod highlights;
+mod history;
 mod picker;
+mod quality;
 mod recording;
 mod studio;
+mod update;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -183,6 +186,8 @@ fn run(args: &[String]) -> Res<()> {
         return Ok(());
     }
     match args.get(1).map(String::as_str) {
+        Some("--quality-apply") => quality::apply(args.get(2).ok_or("game")?)?,
+        Some("--quality-restore") => quality::restore()?,
         Some("--studio-check") => {
             let v = studio::handle(&serde_json::json!({"cmd":"studio"}))?;
             fs::write(
