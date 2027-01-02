@@ -37,7 +37,7 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 #feedback{color:#ffd07d;min-height:18px;white-space:normal}#info{color:var(--a)}#notify{margin:10px 0;color:#ffd07d}
 @media(max-width:1020px){main{grid-template-columns:230px 1fr;height:auto}aside,article{height:calc(100dvh - 70px);min-height:620px}aside:last-child{grid-column:1/-1;height:370px;min-height:0}header{height:auto;min-height:68px;padding:10px}#info{display:none}}
 @media(max-width:680px){main{display:flex;flex-direction:column}aside{min-height:0;height:320px}article{order:-1;min-height:600px;height:auto}#stage{min-height:240px}}
-</style>
+#hype{background:#201d31;padding:10px;border-radius:10px;display:grid;gap:8px;font-size:13px;color:#dabfff}#hype select{min-width:0;padding:5px;font-size:12px}#source{flex:1}#hype input{accent-color:#c290ff}#filters{flex-wrap:wrap}#filters button{padding:5px 6px}</style>
 <header><strong><span class="logo"></span>CueDeck</strong><small class="grow" id="info">ローカル再生</small><button id="studio">●　Streamlabs</button><label class="btn">＋ 動画を開く<input id="pick" type="file" accept="video/*,.mkv" hidden></label></header>
 <main>
 <aside><div class="row"><h2 class="grow">録画一覧</h2><small id="total"></small><button id="refresh" title="一覧を更新">↻</button></div>
@@ -54,7 +54,10 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 <small id="feedback" role="status"></small>
 </article>
 <aside><div class="row"><h2 class="grow">イベント</h2><small id="count">0</small><button id="save">CSV</button></div>
-<div class="row" id="filters"></div><div id="list" class="scroll"></div><small>Space 再生 / 停止　 M マーク<br>I / O 開始・終了　← → 5秒移動</small></aside>
+<section id="hype"><div class="row"><b class="grow">盛り上がり</b><label><input id="autoPeak" type="checkbox" checked> 自動</label></div>
+<div class="row"><select id="source" aria-label="解析する音声"><option value="voice">通話＋自分 ③④</option><option value="discord">通話 ③</option><option value="mic">自分 ④</option><option value="mix">全体 ①</option></select>
+<select id="level" aria-label="検出感度"><option value="10">少なめ</option><option value="7" selected>標準</option><option value="4">多め</option></select></div>
+<small id="peakState" role="status">動画を選択してください</small></section><div class="row" id="filters"></div><div id="list" class="scroll"></div><small>Space 再生 / 停止　 M マーク<br>I / O 開始・終了　← → 5秒移動</small></aside>
 </main>
 <dialog id="panel"><div class="row"><h2 class="grow">Streamlabs Desktop</h2><button id="close">閉じる</button></div>
 <p id="record"></p><div class="row"><button id="start">● 録画開始</button><button id="stop">■ 録画停止</button><button id="liveMark">録画にマーク</button><button id="check">再確認</button></div>

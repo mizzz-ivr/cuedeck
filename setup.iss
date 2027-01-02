@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=org.cuedeck.windows
 AppName=CueDeck
-AppVersion=0.2.0
+AppVersion=0.2.1
 AppPublisher=mizzz-ivr
 AppPublisherURL=https://github.com/mizzz-ivr/cuedeck
 DefaultDirName={localappdata}\Programs\CueDeck
@@ -10,7 +10,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 OutputDir=dist
-OutputBaseFilename=CueDeck-Setup-0.2.0-x64
+OutputBaseFilename=CueDeck-Setup-0.2.1-x64
 UninstallDisplayIcon={app}\cuedeck.exe
 Compression=lzma2
 SolidCompression=yes

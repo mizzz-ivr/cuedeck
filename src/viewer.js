@@ -2,8 +2,8 @@
 const $=id=>document.getElementById(id), v=$('v'), list=$('list'), rail=$('rail')
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
 const say=t=>$('feedback').textContent=t
-const names={kill:'キル',headshot:'ヘッドショット',death:'デス',assist:'アシスト',mark:'マーク',match_start:'試合開始',match_end:'試合終了',spike_defused:'スパイク解除',spike_detonated:'スパイク爆発',dungeon_start:'秘境開始',dungeon_end:'秘境終了',battle_end:'戦闘終了',round_start:'ラウンド開始',round_end:'ラウンド終了',victory:'勝利',clutch:'クラッチ',goal:'ゴール',save:'セーブ',knockdown:'ノックダウン'}
-const colors={kill:'#65f4c1',headshot:'#65f4c1',death:'#ff737d',assist:'#91afff',mark:'#ffce68'}
+const names={hype:'盛り上がり',kill:'キル',headshot:'ヘッドショット',death:'デス',assist:'アシスト',mark:'マーク',match_start:'試合開始',match_end:'試合終了',spike_defused:'スパイク解除',spike_detonated:'スパイク爆発',dungeon_start:'秘境開始',dungeon_end:'秘境終了',battle_end:'戦闘終了',round_start:'ラウンド開始',round_end:'ラウンド終了',victory:'勝利',clutch:'クラッチ',goal:'ゴール',save:'セーブ',knockdown:'ノックダウン'}
+const colors={hype:'#ce94ff',kill:'#65f4c1',headshot:'#65f4c1',death:'#ff737d',assist:'#91afff',mark:'#ffce68'}
 const fmt=n=>new Date(Math.max(0,Number.isFinite(n)?n:0)*1000).toISOString().slice(n>=3600?11:14,19)
 let ws,ready=false,canCut=false,seq=0,cur,blobUrl,events=[],filter='all',selected=-1,until=0,writing=false
 const requests=new Map(), extras=new Map()
@@ -20,7 +20,7 @@ if(match){
  ws.onopen=()=>ws.send(match[2])
  ws.onmessage=e=>{
   const msg=JSON.parse(e.data)
-  if(msg.ready){ready=true;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';return}
+  if(msg.ready){ready=true;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';if(cur)schedule();return}
   const p=requests.get(msg.id);if(!p)return
   requests.delete(msg.id);if(msg.error)p.reject(Error(msg.error));else p.resolve(msg.result)
  }
@@ -92,11 +92,52 @@ function go(i){
  list.children[i]?.scrollIntoView({block:'nearest'})
  play()
 }
+let peaks=[],busy=false,timer
+const peakId=()=>cur&&!blobUrl&&$('autoPeak').checked?'peak1:'+key()+':'+$('source').value:''
+function showPeaks(){
+ $('peakState').textContent='候補 '+peaks.filter(x=>x[1]>=+$('level').value).length+' 件 ・ 音量の変化から検出'
+ paint()
+}
+function schedule(){
+ clearTimeout(timer)
+ peaks=[]
+ const id=peakId()
+ const state=$('peakState')
+ if(!id){state.textContent=blobUrl?'録画一覧から選択してください':'自動解析オフ';return}
+ try{
+ const p=JSON.parse(localStorage.getItem(id))
+ if(Array.isArray(p)){peaks=p.filter(x=>Array.isArray(x)&&Number.isFinite(x[0])&&Number.isFinite(x[1]));showPeaks();return}
+ }catch{}
+ if(!ready||!canCut){state.textContent=ready?'FFmpeg が必要です':'ローカル接続待ち';return}
+ state.textContent=busy?'前の録画の解析待ち':'解析待ち'
+ if(busy)return
+ timer=setTimeout(async()=>{
+ if(id!==peakId())return
+ busy=true;state.textContent='音声を解析中…'
+ try{
+ await rpc('analyze',{source:$('source').value,name:cur.name})
+ let r
+ do{await new Promise(resolve=>setTimeout(resolve,600));if(id!==peakId()){await rpc('cancelAnalysis');return}r=await rpc('poll')}while(!r)
+ try{localStorage.setItem(id,JSON.stringify(r.peaks))}catch{}
+ if(id===peakId()){peaks=r.peaks;showPeaks()}
+ }catch(e){if(id===peakId())state.textContent=e.message}
+ finally{busy=false;if(id!==peakId())schedule()}
+ },900)
+}
+for(const id of ['autoPeak','source','level']){
+ const el=$(id)
+ try{const old=localStorage.getItem('cd:'+id);if(old!==null){if(id==='autoPeak')el.checked=old==='true';else el.value=old}}catch{}
+ el.onchange=()=>{
+ try{localStorage.setItem('cd:'+id,id==='autoPeak'?el.checked:el.value)}catch{}
+ if(id==='level'&&peakId()&&!busy&&peaks.length)showPeaks()
+ else{schedule();paint()}
+ }
+}
 function paint(){
  selected=-1;list.replaceChildren();rail.querySelectorAll('button').forEach(x=>x.remove())
  const [a,b]=cur?bounds(cur,v.duration):[0,0]
  const marks=cur?.t?db.events.filter(([t])=>t>=a&&t<=b).map(([t,k])=>[(t-a)/1000,k]):[]
- events=marks.concat(localMarks()).filter(([t,k])=>filter==='all'||k===filter||filter==='kill'&&k==='headshot'||filter==='other'&&!['kill','headshot','death','mark'].includes(k)).sort((x,y)=>x[0]-y[0])
+ events=marks.concat(localMarks(),peaks.filter(x=>x[1]>=+$('level').value).map(x=>[x[0],'hype'])).filter(([t,k])=>filter==='all'||k===filter||filter==='kill'&&k==='headshot'||filter==='other'&&!['kill','headshot','death','mark','hype'].includes(k)).sort((x,y)=>x[0]-y[0])
  $('count').textContent=events.length+' 件';$('save').disabled=!events.length
  if(!events.length)list.append(node('small','表示できるイベントはありません。M キーでマークを追加できます。'))
  events.forEach(([t,k],i)=>{
@@ -106,13 +147,13 @@ function paint(){
  dot.className='dot';dot.title=fmt(t)+' '+(names[k]||k);dot.style.setProperty('--color',color);dot.style.left=Math.min(100,t/(v.duration||1)*100)+'%';dot.onclick=e=>{e.stopPropagation();go(i)};rail.append(dot)
  })
 }
-for(const [id,name] of Object.entries({all:'全て',kill:'キル',death:'デス',mark:'マーク',other:'他'})){
+for(const [id,name] of Object.entries({all:'全て',kill:'キル',death:'デス',mark:'マーク',hype:'歓声',other:'他'})){
  const b=node('button',name);if(id===filter)b.className='selected'
  b.onclick=()=>{filter=id;for(const x of $('filters').children)x.classList.toggle('selected',x===b);paint()};$('filters').append(b)
 }
 function load(f,file){
  if(blobUrl)URL.revokeObjectURL(blobUrl)
- cur=f;until=0;blobUrl=file?URL.createObjectURL(file):null
+ cur=f;until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
  $('empty').hidden=true;$('path').textContent=f.name;$('resolution').textContent=''
  v.src=blobUrl||src(f);v.playbackRate=parseFloat($('speed').value)
  say(file?'単体再生中。書き出すには録画フォルダーから開いてください。':'')

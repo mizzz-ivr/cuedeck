@@ -4,6 +4,7 @@ mod bridge;
 mod deck;
 mod events;
 mod games;
+mod highlights;
 mod picker;
 mod studio;
 use std::{

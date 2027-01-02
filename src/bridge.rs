@@ -143,6 +143,7 @@ pub fn serve(root: &Path, listener: TcpListener, key: &str) -> Res<()> {
                 .to_string()
                 .into(),
         ))?;
+        let mut job: Option<crate::highlights::Job> = None;
         while let Ok(msg) = ws.read() {
             if msg.is_close() {
                 break;
@@ -152,7 +153,33 @@ pub fn serve(root: &Path, listener: TcpListener, key: &str) -> Res<()> {
                     break;
                 }
                 let q: Value = serde_json::from_str(&t)?;
-                let reply = match handle(root, &q) {
+                let result = (|| -> Res<Value> {
+                    match q["cmd"].as_str() {
+                        Some("analyze") => {
+                            if job.is_some() {
+                                return Err("解析中".into());
+                            }
+                            job = Some(crate::highlights::Job::start(
+                                input(root, &q)?,
+                                q["source"].as_str().ok_or("source")?,
+                            )?);
+                            Ok(json!(true))
+                        }
+                        Some("cancelAnalysis") => {
+                            job = None;
+                            Ok(json!(true))
+                        }
+                        Some("poll") => {
+                            let result = job.as_ref().ok_or("job")?.poll();
+                            if !matches!(result, Ok(Value::Null)) {
+                                job = None
+                            }
+                            result
+                        }
+                        _ => handle(root, &q),
+                    }
+                })();
+                let reply = match result {
                     Ok(v) => json!({"id":q["id"],"result":v}),
                     Err(e) => json!({"id":q["id"],"error":e.to_string()}),
                 };
