@@ -43,8 +43,20 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 #channels label{display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid #303744;cursor:pointer}
 #channels label:has(:checked){color:#69f1c5;background:#172b2a}
 #channels input{accent-color:#69f1c5;width:17px;height:17px}#channels span{flex:1;overflow-wrap:anywhere}
-#quick{flex-wrap:wrap}#quick button{font-size:12px;padding:6px}#mixHint{color:#ffcd86}#audio{font-size:12px}</style>
-<header><strong><span class="logo"></span>CueDeck</strong><small class="grow" id="info">ローカル再生</small><button id="studio">●　Streamlabs</button><label class="btn">＋ 動画を開く<input id="pick" type="file" accept="video/*,.mkv" hidden></label></header>
+#quick{flex-wrap:wrap}#quick button{font-size:12px;padding:6px}#mixHint{color:#ffcd86}#audio{font-size:12px}#rulesPanel{width:min(780px,96vw);max-height:94vh;overflow:auto}
+#rulesPanel .row{flex-wrap:wrap;margin:8px 0}
+#rulesPanel input:not([type=checkbox]){min-width:130px}
+#rulesPanel small,#ruleHelp,#desktopLine{white-space:normal;line-height:1.5;font-size:13px}
+#ruleHelp{color:#a9b6c6}
+#desktopLine{display:block;color:#f7cd94}#desktopLine[hidden],#watch[hidden]{display:none}
+#autoLine{font-size:13px;line-height:2}#autoAllowed,#desktopChoice{width:auto;accent-color:#60f3bd}
+.captureState{background:#132a28;border:1px solid #25534a;border-radius:12px;color:#73f1c7;padding:8px 16px 14px;margin:12px 0}
+#ruleRows{max-height:36vh;overflow:auto;border-block:1px solid #303744;padding-right:5px}
+#ruleRows .row{border-bottom:1px solid #232937;padding:3px 0 10px}
+#ruleRows .grow{overflow-wrap:anywhere;min-width:125px;font-size:14px}
+#ruleRows small{display:block}#ruleRows select{max-width:170px}
+#ruleNotice{color:#88ecc8}</style>
+<header><strong><span class="logo"></span>CueDeck</strong><small class="grow" id="info">ローカル再生</small><button id="rulesOpen">ゲーム設定</button><button id="studio">●　Streamlabs</button><label class="btn">＋ 動画を開く<input id="pick" type="file" accept="video/*,.mkv" hidden></label></header>
 <main>
 <aside><div class="row"><h2 class="grow">録画一覧</h2><small id="total"></small><button id="refresh" title="一覧を更新">↻</button></div>
 <input id="query" type="search" placeholder="録画名・ゲームを検索" aria-label="録画を検索">
@@ -65,6 +77,18 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 <select id="level" aria-label="検出感度"><option value="10">少なめ</option><option value="7" selected>標準</option><option value="4">多め</option></select></div>
 <small id="peakState" role="status">動画を選択してください</small></section><div class="row" id="filters"></div><div id="list" class="scroll"></div><small>Space 再生 / 停止　 M マーク<br>I / O 開始・終了　← → 5秒移動</small></aside>
 </main>
+<dialog id="rulesPanel" aria-labelledby="rulesHeading">
+<div class="row"><h2 class="grow" id="rulesHeading">ゲーム検出と自動録画</h2><button id="rulesExit">閉じる</button></div>
+<section class="captureState"><div class="row"><strong id="nowGame" class="grow">検出中…</strong><button id="watch">監視を開始</button></div><small id="nowReason" role="status"></small></section>
+<div class="row"><label class="grow" for="defaultRule">共通の録画条件</label><select id="defaultRule"></select></div>
+<label id="autoLine"><input type="checkbox" id="autoAllowed"> 通常録画の自動開始を許可（個別設定を含む）</label><label id="desktopLine"><input type="checkbox" id="desktopChoice"> VC中にゲーム未検出ならメイン画面全体を録画（通知も含む）</label>
+<p id="ruleHelp"></p>
+<div class="row"><input class="grow" id="findGame" type="search" placeholder="ゲーム名・実行ファイル名で検索" aria-label="ゲームを検索"><button id="onlyRules">個別設定</button><button id="addExe">＋ 追加</button></div>
+<div id="adding" hidden><div class="row"><input class="grow" id="newExe" placeholder="ゲーム本体の名前.exe" aria-label="実行ファイル名"><label class="btn">ファイルから選ぶ<input type="file" hidden accept=".exe" id="exePicker"></label><button id="register">追加</button></div></div>
+<div class="row"><small id="ruleCount" class="grow"></small><button id="rulePrev">前へ</button><button id="ruleNext">次へ</button></div>
+<div id="ruleRows"></div>
+<div class="row"><small class="grow" id="ruleNotice" role="status"></small><button id="saveRules" class="primary">設定を保存</button></div>
+</dialog>
 <dialog id="sound"><div class="row"><h2 class="grow">書き出す音声</h2><button id="discard">キャンセル</button></div>
 <p>残したいトラックにチェックを入れてください。元の録画と区間再生の音は変わりません。</p>
 <div class="row" id="quick"><button data-pick="all">すべて</button><button data-pick="">無音</button><button data-pick="0">①のみ</button><button data-pick="1">ゲーム ②</button><button data-pick="1,3">ゲーム＋マイク ②④</button><button data-pick="1,2">ゲーム＋通話 ②③</button></div>

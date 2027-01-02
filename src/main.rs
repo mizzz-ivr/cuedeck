@@ -6,6 +6,7 @@ mod events;
 mod games;
 mod highlights;
 mod picker;
+mod recording;
 mod studio;
 use std::{
     collections::BTreeMap,

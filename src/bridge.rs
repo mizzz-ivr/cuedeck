@@ -257,6 +257,7 @@ pub fn serve(root: &Path, listener: TcpListener, key: &str) -> Res<()> {
                 .to_string()
                 .into(),
         ))?;
+        let mut auto = crate::recording::Watch::default();
         let mut job: Option<crate::highlights::Job> = None;
         while let Ok(msg) = ws.read() {
             if msg.is_close() {
@@ -269,6 +270,9 @@ pub fn serve(root: &Path, listener: TcpListener, key: &str) -> Res<()> {
                 let q: Value = serde_json::from_str(&t)?;
                 let result = (|| -> Res<Value> {
                     match q["cmd"].as_str() {
+                        Some("rules" | "saveRules") => crate::recording::settings(&q),
+                        Some("detect") => crate::recording::status(),
+                        Some("watch") => auto.control(&q),
                         Some("analyze") => {
                             if job.is_some() {
                                 return Err("解析中".into());
