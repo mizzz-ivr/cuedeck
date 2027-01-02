@@ -455,6 +455,13 @@ function currentTitle(){
  $('playingGame').textContent=s?s[2]+(s[3]?' · 推定':''):cur?.game?cur.game+' · 録画名':cur?'区間未判定':''
 }
 function dayText(date){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')}
+function coveredMs(ranges){
+ let end=-Infinity,total=0
+ for(const [a,b] of ranges.slice().sort((x,y)=>x[0]-y[0])){
+ total+=Math.max(0,b-Math.max(a,end));end=Math.max(end,b)
+ }
+ return total
+}
 function historyView(){
  const from=$('since').value?+new Date($('since').value+'T00:00:00'):-Infinity
  const to=$('through').value?+new Date($('through').value+'T00:00:00')+86400000:Infinity
@@ -467,8 +474,8 @@ function historyView(){
  for(const [a,b,n,est] of sessions(f)){
  const x=Math.max(a,from,f.t),y=Math.min(b,to,end)
  if(y<=x)continue
- totals.set(n,(totals.get(n)||0)+y-x)
- entries.push([x,n+'　'+(est?'推定':'検出'),stampText(x)+' 〜 '+stampText(y)+'　'+fmt((y-x)/1000),f])
+ if(!totals.has(n))totals.set(n,[]);totals.get(n).push([x,y])
+ entries.push([x,n+'　'+(est?'推定':'検出'),stampText(x)+' 〜 '+stampText(y)+'　'+fmt((y-x)/1000)+(f.name.includes('/')?' ・'+f.name.split('/')[0]:''),f])
  }
  if(!sessions(f).length){
  const points=new Map()
@@ -477,7 +484,7 @@ function historyView(){
  if(!points.size)entries.push([Math.max(f.t,from),f.game?f.game+' ・録画名':'タイトル未判定',stampText(f.t)+'　'+f.name,f])
  }
  }
- $('summary').textContent=from>=to?'日付を確認してください':Array.from(totals,([n,ms])=>n+' '+fmt(ms/1000)).join('　 /　 ')||'時間を集計できる区間はありません'
+ $('summary').textContent=from>=to?'日付を確認してください':Array.from(totals,([n,spans])=>n+' '+fmt(coveredMs(spans)/1000)).join('　 /　 ')||'時間を集計できる区間はありません'
  for(const [t,n,label,f] of entries.sort((a,b)=>b[0]-a[0])){
  const row=node('button');row.className='entry';row.append(node('span',n),node('small',label),node('b','▶'))
  row.onclick=()=>skipTo(f,(t-f.t)/1000);panel.append(row)
