@@ -29,7 +29,7 @@ foreach($p in $packages){
 & .\bundle.ps1 target\release\cuedeck.exe dist\plugin
 Compress-Archive dist\plugin\*.sdPlugin dist\plugin.zip
 Move-Item -LiteralPath "$PSScriptRoot\dist\plugin.zip" -Destination "$PSScriptRoot\dist\win\CueDeck.streamDeckPlugin"
-Compress-Archive dist\win\* dist\CueDeck-0.3.0-Windows-x64.zip
+Compress-Archive dist\win\* dist\CueDeck-0.3.1-Windows-x64.zip
 & $Compiler /Q setup.iss
 if($LASTEXITCODE){throw 'Inno Setup failed'}
 Get-ChildItem dist\*.exe,dist\*.zip|ForEach-Object {"$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)"}|Set-Content dist\SHA256SUMS.txt -Encoding ascii

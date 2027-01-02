@@ -54,6 +54,100 @@ fn input(root: &Path, q: &Value) -> Res<PathBuf> {
     }
     Ok(path)
 }
+fn inspect_audio(path: &Path) -> Res<Value> {
+    let exe = tool("ffprobe.exe").ok_or("音声の選択には ffprobe.exe が必要です")?;
+    let out = Command::new(exe)
+        .creation_flags(0x08000000)
+        .args([
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,matroska,webm",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index,codec_name,channels:stream_tags=title,language",
+            "-of",
+            "json",
+            "-i",
+        ])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err("音声トラックを読み取れませんでした".into());
+    }
+    let info: Value = serde_json::from_slice(&out.stdout)?;
+    let tracks = info["streams"].as_array().ok_or("音声情報なし")?;
+    let m = path.metadata()?;
+    let stamp = m
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok(json!({"tracks":tracks,"stamp":format!("{}-{stamp}",m.len())}))
+}
+fn audio_args(q: &Value, count: usize) -> Res<Vec<String>> {
+    let mut args = Vec::new();
+    match q["audio"].as_str() {
+        Some("mute") => args.push("-an".into()),
+        Some("mix") => args.extend(["-map".into(), "0:a:0?".into()]),
+        Some("all") => args.extend(["-map".into(), "0:a?".into()]),
+        Some("selected" | "combine") => {
+            let mut ids = std::collections::BTreeSet::new();
+            for n in q["keep"].as_array().ok_or("音声を選択してください")? {
+                let i = n
+                    .as_u64()
+                    .filter(|i| *i < count as u64)
+                    .ok_or("無効なトラック")?;
+                if !ids.insert(i) {
+                    return Err("トラックが重複しています".into());
+                }
+            }
+            if ids.is_empty() || ids.len() > 64 {
+                return Err("音声は1〜64本を選択してください".into());
+            }
+            if q["audio"] == "combine" && ids.len() > 1 {
+                let inputs = ids.iter().map(|i| format!("[0:a:{i}]")).collect::<String>();
+                args.extend([
+                    "-filter_complex".into(),
+                    format!(
+                        "{inputs}amix=inputs={}:duration=longest:normalize=1[mixed]",
+                        ids.len()
+                    ),
+                    "-map".into(),
+                    "[mixed]".into(),
+                ]);
+            } else {
+                for i in ids {
+                    args.extend(["-map".into(), format!("0:a:{i}")]);
+                }
+            }
+        }
+        _ => return Err("音声設定を確認してください".into()),
+    }
+    Ok(args)
+}
+#[test]
+fn select_audio() {
+    let mut q = json!({"audio":"selected","keep":[1,3]});
+    assert_eq!(
+        audio_args(&q, 4).unwrap(),
+        ["-map", "0:a:1", "-map", "0:a:3"]
+    );
+    q["audio"] = json!("combine");
+    assert!(audio_args(&q, 4).unwrap()[1].starts_with("[0:a:1][0:a:3]amix="));
+    for bad in [
+        json!([]),
+        json!([2, 2]),
+        json!([4]),
+        json!([-1]),
+        json!(["0"]),
+    ] {
+        q["keep"] = bad;
+        assert!(audio_args(&q, 4).is_err());
+    }
+}
 fn export(root: &Path, q: &Value) -> Res<Value> {
     let p = input(root, q)?;
     let a = q["a"].as_f64().ok_or("IN")?;
@@ -62,6 +156,16 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
         return Err("範囲は30分以内で指定してください".into());
     }
     let exe = tool("ffmpeg.exe").ok_or("FFmpeg が必要です。README を参照してください")?;
+    let count = if matches!(q["audio"].as_str(), Some("selected" | "combine")) {
+        let info = inspect_audio(&p)?;
+        if q["stamp"] != info["stamp"] {
+            return Err("録画が更新されました。音声を選択し直してください".into());
+        }
+        info["tracks"].as_array().ok_or("音声情報なし")?.len()
+    } else {
+        0
+    };
+    let audio = audio_args(q, count)?;
     let dir = root.join("Clips");
     fs::create_dir_all(&dir)?;
     if !dir.canonicalize()?.starts_with(root.canonicalize()?) {
@@ -88,17 +192,7 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
         ])
         .arg(p)
         .args(["-t", &format!("{:.3}", b - a), "-map", "0:v:0"]);
-    match q["audio"].as_str() {
-        Some("mute") => {
-            cmd.arg("-an");
-        }
-        Some("mix") => {
-            cmd.args(["-map", "0:a:0?"]);
-        }
-        _ => {
-            cmd.args(["-map", "0:a?"]);
-        }
-    }
+    cmd.args(audio);
     cmd.args([
         "-c:v",
         "libx264",
@@ -128,6 +222,7 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
 }
 pub fn handle(root: &Path, q: &Value) -> Res<Value> {
     match q["cmd"].as_str() {
+        Some("audioInfo") => inspect_audio(&input(root, q)?),
         Some("export") => export(root, q),
         Some("refresh") => events::index(root, events::collect()?),
         Some("mark") => {

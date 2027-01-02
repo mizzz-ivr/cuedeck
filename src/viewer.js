@@ -153,7 +153,7 @@ for(const [id,name] of Object.entries({all:'全て',kill:'キル',death:'デス'
 }
 function load(f,file){
  if(blobUrl)URL.revokeObjectURL(blobUrl)
- cur=f;until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
+ cur=f;soundPlan=plans.get(key())||{audio:"all"};audioLabel();until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
  $('empty').hidden=true;$('path').textContent=f.name;$('resolution').textContent=''
  v.src=blobUrl||src(f);v.playbackRate=parseFloat($('speed').value)
  say(file?'単体再生中。書き出すには録画フォルダーから開いてください。':'')
@@ -182,10 +182,60 @@ $('speed').onchange=()=>v.playbackRate=parseFloat($('speed').value)
 rail.onclick=e=>{if(Number.isFinite(v.duration))v.currentTime=v.duration*(e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth}
 $('add').onclick=()=>{if(cur&&v.duration){localMarks().push([v.currentTime,'mark']);persist();$('filters').firstChild.click()}}
 $('in').onclick=()=>$('a').value=v.currentTime.toFixed(2);$('out').onclick=()=>$('b').value=v.currentTime.toFixed(2)
+let soundPlan={audio:'all'},info,activeFile
+const plans=new Map()
+function audioLabel(){
+ const p=soundPlan
+ $('audio').textContent='音声 ▾ '+({mute:'なし',all:'全トラック',mix:'①のみ'}[p.audio]||((p.audio==='combine'?'合成 ':'')+p.keep?.map(i=>i+1).join('・')))
+}
+const chosen=()=>Array.from($('channels').querySelectorAll('input:checked'),el=>+el.value)
+function updateAudio(){
+ const ids=chosen()
+ $('layout').disabled=ids.length<2
+ $('applyAudio').textContent=ids.length?ids.length+' 本を選択':'無音で決定'
+ $('mixHint').textContent=!ids.length?'音声なしで書き出します。':ids.includes(0)&&info.tracks.length>1?'①が全体ミックスの場合、他のトラックを外してもその声が残ります。不要なら①も外してください。':ids.length>1&&$('layout').value==='selected'?'通常のプレイヤーでは先頭の音声だけが再生されることがあります。':''
+}
+$('audio').onclick=async()=>{
+ if(!cur||blobUrl||!ready)return say('CueDeck の録画一覧から動画を選択してください。')
+ const f=cur
+ try{
+ const data=await rpc('audioInfo',{name:f.name})
+ if(cur!==f)return
+ info=data;activeFile=f
+ const p=soundPlan
+ const keep=p.audio==='mute'?[]:p.keep||data.tracks.map((_,i)=>i)
+ $('channels').replaceChildren()
+ data.tracks.forEach((t,i)=>{
+ const label=node('label'),box=node('input')
+ box.type='checkbox';box.value=i;box.checked=keep.includes(i);box.onchange=updateAudio
+ const title=t.tags?.title
+ label.append(box,node('span','音声 '+(i+1)+(title?'　'+title:'')),node('small',(t.codec_name||'')+' · '+(t.channels||'?')+'ch'))
+ $('channels').append(label)
+ })
+ $('layout').value=p.audio==='combine'?'combine':'selected'
+ for(const b of $('quick').children){
+ const pick=b.dataset.pick
+ b.disabled=!!pick&&pick!=='all'&&pick.split(',').some(x=>+x>=data.tracks.length)
+ b.onclick=()=>{
+ for(const c of $('channels').querySelectorAll('input'))c.checked=pick==='all'||pick.split(',').includes(c.value)
+ updateAudio()
+ }
+ }
+ updateAudio();$('sound').showModal()
+ }catch(e){say(e.message)}
+}
+$('layout').onchange=updateAudio
+$('discard').onclick=()=>$('sound').close()
+$('applyAudio').onclick=()=>{
+ if(activeFile!==cur)return
+ const keep=chosen()
+ soundPlan=keep.length?{audio:keep.length>1?$('layout').value:'selected',keep,stamp:info.stamp}:{audio:'mute'}
+ plans.set(key(),soundPlan);audioLabel();$('sound').close()
+}
 function range(){
  const a=+$('a').value,b=+$('b').value
  if(!cur||!(a>=0&&b>a&&b<=v.duration+.01&&b-a<=1800)){say('開始・終了を秒数で指定してください。最長30分です。');return}
- return {a,b,name:cur.name,audio:$('audio').value}
+ return {a,b,name:cur.name,...soundPlan}
 }
 $('preview').onclick=()=>{const r=range();if(r){until=r.b;v.currentTime=r.a;play()}}
 $('export').onclick=async()=>{
@@ -211,7 +261,7 @@ function openFile(f){
 $('pick').onchange=e=>openFile(e.target.files[0])
 window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();openFile(e.dataTransfer.files[0])}
 window.onkeydown=e=>{
- if($('panel').open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|VIDEO/.test(e.target.tagName))return
+ if($('sound').open||$('panel').open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|VIDEO/.test(e.target.tagName))return
  const id=({' ':'play',m:'add',i:'in',o:'out','[':'prev',']':'next',arrowleft:'back',arrowright:'ahead'})[e.key.toLowerCase()]
  if(id){e.preventDefault();$(id).click()}
 }
