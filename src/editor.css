@@ -1,0 +1,33 @@
+article{gap:7px;overflow-y:auto}
+article>div:not(#stage){flex-shrink:0}
+#timeline{display:flex;background:#151a23;border-radius:8px;overflow:hidden;--row:28px}
+#headers{width:110px;flex:none;border-right:1px solid #394253}
+#headers>small,#labels button{display:block;padding:4px 8px;height:var(--row);width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewport{overflow-x:auto;flex:1;scrollbar-width:thin}
+#lanes,#ruler,#selection,.soundRow{position:relative}
+#ruler,#gameBand,#rail,#selection,.soundRow{height:var(--row);box-sizing:border-box;margin:0;touch-action:none;cursor:crosshair}
+#ruler{background:#10131b;color:#aab8cf}
+#ruler span{position:absolute;border-left:1px solid #455369;padding:3px 6px;font:11px monospace}
+#gameBand button{font-weight:600;color:white;border-right:2px solid #121620}
+#gameBand button:hover{filter:brightness(1.45)}
+#selection,.soundRow{background:#202b39;box-shadow:inset 0 0 0 2px #141922;overflow:hidden}
+#region,.soundRow i{position:absolute;inset:2px auto;background:#62eabe55;border-inline:4px solid #60f2be;border-radius:4px;min-width:2px;pointer-events:none}
+#needle{position:absolute;inset:0 auto;width:1px;background:white;pointer-events:none;z-index:3}
+#needle:before{content:"";position:absolute;left:-5px;border:6px solid transparent;border-top-color:white}
+.soundRow{background:#22536b;color:#bfe8ff;line-height:28px;padding-left:10px;font-size:12px;user-select:none}
+.soundRow.off{background:#262936;color:#a2a5b3}
+.soundRow i{background:#943e53cc;border-color:#fc8196;pointer-events:auto;cursor:pointer}
+#tools button,#editTools button,#editTools select,#labels button,#badges button{padding:4px 7px;font-size:12px}
+#tools,#editTools,#badges{flex-wrap:wrap;font-size:12px}
+#editTools:not([hidden]),#badges:not([hidden]){display:flex;gap:5px;align-items:center}
+#rangeText{font-variant-numeric:tabular-nums;color:#69e7c0}
+#trash{color:#ff9aa9}
+#overlay{position:absolute;pointer-events:none;image-rendering:pixelated}
+#overlay.drawing{cursor:crosshair;touch-action:none;pointer-events:auto;outline:2px solid #64ebc0;outline-offset:-2px}
+#trim input{width:88px}
+#stage video{position:absolute;width:100%;height:100%;object-fit:contain}
+.soundRow.off canvas{opacity:.19}
+.soundRow i{z-index:1;min-width:4px}
+#timeline:has(.soundRow){--row:34px}
+#timeline:has(.soundRow) #gameBand{height:var(--row)}
+#headers button{height:var(--row)}

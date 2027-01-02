@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=org.cuedeck.windows
 AppName=CueDeck
-AppVersion=0.5.0
+AppVersion=0.6.0
 AppPublisher=mizzz-ivr
 AppPublisherURL=https://github.com/mizzz-ivr/cuedeck
 DefaultDirName={localappdata}\Programs\CueDeck
@@ -16,7 +16,7 @@ DisableReadyPage=yes
 ShowLanguageDialog=no
 CloseApplications=no
 OutputDir=dist
-OutputBaseFilename=CueDeck-Setup-0.5.0-x64
+OutputBaseFilename=CueDeck-Setup-0.6.0-x64
 UninstallDisplayIcon={app}\cuedeck.exe
 Compression=lzma2
 SolidCompression=yes

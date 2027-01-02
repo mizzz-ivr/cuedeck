@@ -54,6 +54,62 @@ fn input(root: &Path, q: &Value) -> Res<PathBuf> {
     }
     Ok(path)
 }
+fn waveform(root: &Path, q: &Value) -> Res<Value> {
+    let path = input(root, q)?;
+    let stream = q["track"].as_u64().filter(|n| *n < 32).ok_or("音声番号")?;
+    let start = q["start"]
+        .as_f64()
+        .filter(|x| (0.0..=604800.0).contains(x))
+        .ok_or("開始位置")?;
+    let len = q["length"]
+        .as_f64()
+        .filter(|x| *x > 0.0 && *x <= 180.01)
+        .ok_or("波形範囲")?;
+    let output = Command::new(tool("ffmpeg.exe").ok_or("FFmpeg が必要です")?)
+        .creation_flags(0x08000000)
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-threads",
+            "1",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,matroska,webm",
+            "-ss",
+            &format!("{start:.4}"),
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-t",
+            &format!("{len:.4}"),
+            "-map",
+            &format!("0:a:{stream}"),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "s16le",
+            "pipe:1",
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err("音声波形を読み込めません".into());
+    }
+    let mut peaks = vec![0u16; 1600];
+    for (i, b) in output.stdout.as_chunks::<2>().0.iter().enumerate() {
+        let slot = (i as f64 / (len * 10.0)) as usize;
+        if slot >= peaks.len() {
+            break;
+        }
+        peaks[slot] = peaks[slot].max(i16::from_le_bytes([b[0], b[1]]).unsigned_abs());
+    }
+    Ok(json!(peaks))
+}
 fn inspect_audio(path: &Path) -> Res<Value> {
     let exe = tool("ffprobe.exe").ok_or("音声の選択には ffprobe.exe が必要です")?;
     let out = Command::new(exe)
@@ -68,7 +124,7 @@ fn inspect_audio(path: &Path) -> Res<Value> {
             "-select_streams",
             "a",
             "-show_entries",
-            "stream=index,codec_name,channels:stream_tags=title,language",
+            "stream=index,codec_name,channels:stream_tags=title,language:format=duration",
             "-of",
             "json",
             "-i",
@@ -85,7 +141,9 @@ fn inspect_audio(path: &Path) -> Res<Value> {
         .modified()?
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
-    Ok(json!({"tracks":tracks,"stamp":format!("{}-{stamp}",m.len())}))
+    Ok(
+        json!({"duration":info["format"]["duration"],"tracks":tracks,"stamp":format!("{}-{stamp}",m.len())}),
+    )
 }
 fn audio_args(q: &Value, count: usize) -> Res<Vec<String>> {
     let mut args = Vec::new();
@@ -189,6 +247,61 @@ fn volume(q: &Value, i: u64) -> Res<String> {
     }
     Ok(f)
 }
+fn visual_layers(q: &Value, k: usize) -> Res<String> {
+    let mut chain = format!("[{k}:v:0]setpts=PTS-STARTPTS");
+    if q["effects"].is_null() {
+        return Ok(chain);
+    }
+    let layers = q["effects"]
+        .as_array()
+        .filter(|v| v.len() <= 12)
+        .ok_or("映像効果は12個まで")?;
+    let start = q["a"].as_f64().ok_or("IN")?;
+    for (j, e) in layers.iter().enumerate() {
+        let number = |field: &str| e[field].as_f64().ok_or("効果の位置・時間が不正です");
+        let (x, y, w, h) = (number("x")?, number("y")?, number("w")?, number("h")?);
+        let (a, b) = (number("a")? - start, number("b")? - start);
+        if x < 0.
+            || y < 0.
+            || w < 0.01
+            || h < 0.01
+            || x + w > 1.000001
+            || y + h > 1.000001
+            || b <= a
+            || a.abs() > 604800.
+            || b.abs() > 604800.
+        {
+            return Err("効果の範囲が不正です".into());
+        }
+        if b <= 0. || number("a")? >= q["b"].as_f64().ok_or("OUT")? {
+            continue;
+        }
+        let on = format!("enable='between(t,{a:.6},{b:.6})'");
+        let tag = format!("l{k}_{j}");
+        match e["kind"].as_str(){
+ Some("mosaic")=>chain.push_str(&format!(",split[base{tag}][src{tag}];[src{tag}]crop=w=ceil(iw*{w:.8}/2)*2:h=ceil(ih*{h:.8}/2)*2:x=iw*{x:.8}:y=ih*{y:.8},pixelize=width=24:height=24[px{tag}];[base{tag}][px{tag}]overlay=x=main_w*{x:.8}:y=main_h*{y:.8}:{on}")),
+ Some(t @ ("GG"|"WOW"|"NICE"|"!"))=>{
+ let scale=w/(t.len() as f64+0.5);
+ chain.push_str(&format!(r",drawbox=x=iw*{x:.8}:y=ih*{y:.8}:w=iw*{w:.8}:h=ih*{h:.8}:color=0x61efbf:t=fill:{on},drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text={t}:fontcolor=0x101822:fontsize='min(h*{h:.8}*0.75,w*{scale:.8})':x=w*{:.8}-tw/2:y=h*{:.8}-th/2:{on}",x+w/2.,y+h/2.))
+ },
+ _=>return Err("未対応のステッカー".into())
+ }
+    }
+    Ok(chain)
+}
+#[test]
+fn checked_layers() {
+    let mut q =
+        json!({"a":5,"b":10,"effects":[{"kind":"mosaic","x":0,"y":0,"w":0.4,"h":0.4,"a":6,"b":8}]});
+    assert!(visual_layers(&q, 1)
+        .unwrap()
+        .contains("between(t,1.000000,3.000000)"));
+    q["effects"][0]["kind"] = json!("GG;movie=");
+    assert!(visual_layers(&q, 1).is_err());
+    q["effects"][0]["kind"] = json!("GG");
+    q["effects"][0]["x"] = json!(0.9);
+    assert!(visual_layers(&q, 1).is_err());
+}
 fn montage(root: &Path, q: &Value) -> Res<Value> {
     let parts = q["parts"]
         .as_array()
@@ -228,7 +341,8 @@ fn montage(root: &Path, q: &Value) -> Res<Value> {
             "-i",
         ])
         .arg(file);
-        graph+=&format!("[{k}:v:0]setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{k}];");
+        let layers = visual_layers(r, k)?;
+        graph+=&format!("{layers},scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{k}];");
         let ids = match r["audio"].as_str() {
             Some("mute") => vec![],
             Some("all" | "mix") => {
@@ -318,7 +432,11 @@ fn recycle(root: &Path, q: &Value) -> Res<Value> {
         },
     };
     let p = input(root, q)?;
-    if p.parent() != Some(root)
+    let clips = root.join("Clips");
+    let clip = q["direct"] == true
+        && p.parent() == Some(clips.as_path())
+        && clips.symlink_metadata()?.file_attributes() & 0x400 == 0;
+    if (!clip && p.parent() != Some(root))
         || !root.is_absolute()
         || p.symlink_metadata()?.file_attributes() & 0x400 != 0
         || p.file_name()
@@ -326,7 +444,7 @@ fn recycle(root: &Path, q: &Value) -> Res<Value> {
             .to_string_lossy()
             .starts_with("VCPart_")
     {
-        return Err("直下の通常録画のみ整理できます".into());
+        return Err("録画直下または Clips の通常動画のみ整理できます".into());
     }
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -335,7 +453,7 @@ fn recycle(root: &Path, q: &Value) -> Res<Value> {
         .map_err(|_| "使用中の録画です")?;
     let m = lock.metadata()?;
     let modified = m.modified()?;
-    if modified.elapsed()?.as_secs() < 3600
+    if (q["direct"] != true && modified.elapsed()?.as_secs() < 3600)
         || q["size"] != m.len()
         || q["end"] != modified.duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64
     {
@@ -413,7 +531,14 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
             "-i",
         ])
         .arg(p)
-        .args(["-t", &format!("{:.3}", b - a), "-map", "0:v:0"]);
+        .args([
+            "-t",
+            &format!("{:.3}", b - a),
+            "-filter_complex",
+            &format!("{}[edited]", visual_layers(q, 0)?),
+            "-map",
+            "[edited]",
+        ]);
     cmd.args(audio);
     cmd.args([
         "-c:v",
@@ -444,6 +569,7 @@ fn export(root: &Path, q: &Value) -> Res<Value> {
 }
 pub fn handle(root: &Path, q: &Value) -> Res<Value> {
     match q["cmd"].as_str() {
+        Some("waveform") => waveform(root, q),
         Some("audioInfo") => inspect_audio(&input(root, q)?),
         Some("montage") => montage(root, q),
         Some("checkUpdates") => crate::update::check(),

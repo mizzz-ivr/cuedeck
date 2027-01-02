@@ -36,7 +36,7 @@ function New-CueAction($id,$label,$imgs,$tip){
  [ordered]@{UUID="$uuid.$id";Name=$label;Icon="icons/$($imgs[0])";Controllers=@('Keypad');DisableAutomaticStates=$true;Tooltip=$tip;States=@(foreach($img in $imgs){@{Image="icons/$img";ShowTitle=$false}})}
 }
 @{
- Name='CueDeck';UUID=$uuid;Description='Local game markers, recording timeline and Windows audio';Author='CueDeck';Version='0.5.0.0'
+ Name='CueDeck';UUID=$uuid;Description='Local game markers, recording timeline and Windows audio';Author='CueDeck';Version='0.6.0.0'
  Icon='icons/review';CodePath='cuedeck.exe';SDKVersion=2;Software=@{MinimumVersion='6.6'};OS=@(@{Platform='windows';MinimumVersion='10'})
  Actions=@(
   New-CueAction 'output' 'Output switch' @('qr','buds','output') 'QR30 / INZONE Buds Game'

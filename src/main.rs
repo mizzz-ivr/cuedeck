@@ -49,7 +49,11 @@ fn review(root: &Path, open: bool) -> Res<()> {
         .replace('>', "\\u003e")
         .replace('&', "\\u0026");
     let html = include_str!("viewer.html")
-        .replace("__APP__", include_str!("viewer.js"))
+        .replace("__EDITOR_STYLE__", include_str!("editor.css"))
+        .replace(
+            "__APP__",
+            concat!(include_str!("viewer.js"), "\n", include_str!("editor.js")),
+        )
         .replace("__DATA__", &data);
     let target = root.join("CueDeck.timeline.html");
     if target.exists()

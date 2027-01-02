@@ -20,7 +20,7 @@ if(match){
  ws.onopen=()=>ws.send(match[2])
  ws.onmessage=e=>{
   const msg=JSON.parse(e.data)
-  if(msg.ready){ready=true;version=msg.version;startupUpdate();$('currentVersion').textContent='CueDeck v'+version;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';if(cur)schedule();return}
+  if(msg.ready){ready=true;version=msg.version;startupUpdate();$('currentVersion').textContent='CueDeck v'+version;canCut=msg.ffmpeg;$('info').textContent='●  ローカル接続中';if(cur){schedule();probeEditor()}return}
   const p=requests.get(msg.id);if(!p)return
   requests.delete(msg.id);if(msg.error)p.reject(Error(msg.error));else p.resolve(msg.result)
  }
@@ -88,7 +88,7 @@ function go(i){
  if(!events[i])return
  selected=i;const t=events[i][0]
  until=0;v.currentTime=Math.max(0,t-Number($('pre').value))
- $('a').value=Math.max(0,t-10).toFixed(2);$('b').value=Math.min(v.duration,t+5).toFixed(2)
+ $('a').value=Math.max(0,t-10).toFixed(2);$('b').value=Math.min(duration(),t+5).toFixed(2)
  for(const [n,e] of Array.from(list.children).entries())e.classList.toggle('active',i===n)
  list.children[i]?.scrollIntoView({block:'nearest'})
  play()
@@ -136,7 +136,7 @@ for(const id of ['autoPeak','source','level']){
 }
 function paint(){
  selected=-1;list.replaceChildren();rail.querySelectorAll('button').forEach(x=>x.remove())
- const [a,b]=cur?bounds(cur,v.duration):[0,0]
+ const [a,b]=cur?bounds(cur,duration()):[0,0]
  const marks=cur?.t?db.events.filter(([t])=>t>=a&&t<=b).map(([t,k])=>[(t-a)/1000,k]):[]
  events=marks.concat(localMarks(),peaks.filter(x=>x[1]>=+$('level').value).map(x=>[x[0],'hype'])).filter(([t,k])=>filter==='all'||k===filter||filter==='kill'&&k==='headshot'||filter==='other'&&!['kill','headshot','death','mark','hype'].includes(k)).sort((x,y)=>x[0]-y[0])
  $('count').textContent=events.length+' 件';$('save').disabled=!events.length
@@ -145,7 +145,7 @@ function paint(){
  const item=node('button'),dot=node('button'),color=colors[k]||'#bcadff'
  item.className='event';item.append(node('time',fmt(t)),node('i',({death:'▼',mark:'◆',kill:'◎',headshot:'◎'})[k]||'●'),node('span',names[k]||k))
  item.style.setProperty('--color',color);item.onclick=()=>go(i);list.append(item)
- dot.className='dot';dot.title=fmt(t)+' '+(names[k]||k);dot.style.setProperty('--color',color);dot.style.left=Math.min(100,t/(v.duration||1)*100)+'%';dot.onclick=e=>{e.stopPropagation();go(i)};rail.append(dot)
+ dot.className='dot';dot.title=fmt(t)+' '+(names[k]||k);dot.style.setProperty('--color',color);dot.style.left=Math.min(100,t/(duration()||1)*100)+'%';dot.onclick=e=>{e.stopPropagation();go(i)};rail.append(dot)
  })
 }
 for(const [id,name] of Object.entries({all:'全て',kill:'キル',death:'デス',mark:'マーク',hype:'歓声',other:'他'})){
@@ -156,7 +156,7 @@ function load(f,file){
  if(blobUrl)URL.revokeObjectURL(blobUrl)
  cur=f;pendingSeek=null;star();band();soundPlan=plans.get(key())||{audio:"all"};audioLabel();until=0;blobUrl=file?URL.createObjectURL(file):null;schedule()
  $('empty').hidden=true;$('path').textContent=f.name;$('resolution').textContent=''
- v.src=blobUrl||src(f);v.playbackRate=parseFloat($('speed').value)
+ v.src=blobUrl||src(f);resetEditor();v.playbackRate=parseFloat($('speed').value)
  say(file?'単体再生中。書き出すには録画フォルダーから開いてください。':'')
  $('filters').firstChild.click();library()
 }
@@ -166,12 +166,12 @@ v.onloadedmetadata=()=>{
  $('resolution').textContent=v.videoWidth+' × '+v.videoHeight
  if(Number.isFinite(v.duration))cur.duration=v.duration
  band();currentTitle();if(pendingSeek!=null){v.currentTime=pendingSeek;pendingSeek=null;play()}
- $('a').value=0;$('b').value=Math.min(30,v.duration||30).toFixed(2);paint()
+ $('a').value=0;$('b').value=Math.min(30,duration()||30).toFixed(2);paint();syncPosition()
 }
-v.ontimeupdate=()=>{
+v.ontimeupdate=()=>{syncPosition();
  currentTitle()
- $('time').textContent=fmt(v.currentTime)+' / '+fmt(v.duration)
- $('progress').style.width=(v.duration?v.currentTime/v.duration*100:0)+'%'
+ $('time').textContent=fmt(v.currentTime)+' / '+(Number.isFinite(v.duration)||cur?.exact?'':'約 ')+fmt(duration())
+ $('progress').style.width=(duration()?v.currentTime/duration()*100:0)+'%'
  if(until&&v.currentTime>=until){v.pause();until=0}
 }
 function play(){if(cur)v.play().catch(()=>say('再生できません。形式を確認してください。'))}
@@ -182,8 +182,8 @@ $('ahead').onclick=()=>v.currentTime+=5
 $('prev').onclick=()=>go(selected<0?events.findLastIndex(e=>e[0]<v.currentTime):selected-1)
 $('next').onclick=()=>go(selected<0?events.findIndex(e=>e[0]>v.currentTime):selected+1)
 $('speed').onchange=()=>v.playbackRate=parseFloat($('speed').value)
-rail.onclick=e=>{if(Number.isFinite(v.duration))v.currentTime=v.duration*(e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth}
-$('add').onclick=()=>{if(cur&&v.duration){localMarks().push([v.currentTime,'mark']);persist();$('filters').firstChild.click()}}
+rail.onclick=e=>{if(Number.isFinite(duration()))v.currentTime=duration()*(e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth}
+$('add').onclick=()=>{if(cur&&duration()){localMarks().push([v.currentTime,'mark']);persist();$('filters').firstChild.click()}}
 $('in').onclick=()=>$('a').value=v.currentTime.toFixed(2);$('out').onclick=()=>$('b').value=v.currentTime.toFixed(2)
 let soundPlan={audio:'all'},info,activeFile
 const plans=new Map()
@@ -241,13 +241,13 @@ $('applyAudio').onclick=()=>{
  if(input.value===''||!input.checkValidity()){$('mixHint').textContent='音量は0〜200%の整数を指定してください';return}
  gain[input.dataset.track]=+input.value
  }
- soundPlan=keep.length?{audio:keep.length>1?$('layout').value:'selected',keep,gain,silence:silences,stamp:info.stamp}:{audio:'mute'}
- plans.set(key(),soundPlan);audioLabel();$('sound').close()
+ snapshot();soundPlan=keep.length?{audio:keep.length>1?$('layout').value:'selected',keep,gain,silence:silences,stamp:info.stamp}:{audio:'mute'}
+ plans.set(key(),soundPlan);audioLabel();renderTracks();$('sound').close()
 }
 function range(){
  const a=+$('a').value,b=+$('b').value
- if(!cur||!(a>=0&&b>a&&b<=v.duration+.01&&b-a<=1800)){say('開始・終了を秒数で指定してください。最長30分です。');return}
- return {a,b,name:cur.name,...soundPlan}
+ if(!cur||!(a>=0&&b>a&&b<=duration()+.01&&b-a<=1800)){say('開始・終了を秒数で指定してください。最長30分です。');return}
+ return {a,b,name:cur.name,...soundPlan,effects:layers.slice()}
 }
 $('preview').onclick=()=>{const r=range();if(r){until=r.b;v.currentTime=r.a;play()}}
 $('export').onclick=async()=>{
@@ -257,7 +257,7 @@ $('export').onclick=async()=>{
  try{const path=await rpc('export',r);say('保存しました　'+path);await refresh()}catch(e){say(e.message)}finally{writing=false;$('export').disabled=false}
 }
 async function refresh(){
- try{db=await rpc('refresh');if(cur&&!blobUrl){const held=cur.inUse;Object.assign(cur,db.files.find(f=>f.name===cur.name)||{});if(held&&!cur.inUse)schedule()}filters();band();storageView();if(!cur&&db.files.length)load(db.files[0]);else paint()}catch(e){say(e.message)}
+ try{db=await rpc('refresh');if(cur&&!blobUrl){const held=cur.inUse;Object.assign(cur,db.files.find(f=>f.name===cur.name)||{});if(held&&!cur.inUse){schedule();probeEditor()}}filters();band();storageView();if(!cur&&db.files.length)load(db.files[0]);else paint()}catch(e){say(e.message)}
 }
 $('refresh').onclick=refresh
 $('save').onclick=()=>{
@@ -438,19 +438,19 @@ function skipTo(f,seconds){
 }
 function band(){
  const el=$('gameBand');el.replaceChildren()
- const seg=sessions(cur);el.hidden=!seg.length
- if(!seg.length||!Number.isFinite(v.duration))return
- const [start,end]=bounds(cur,v.duration)
+ const seg=sessions(cur);el.hidden=false;el.textContent=seg.length?"":"　未判定"
+ if(!seg.length||!duration())return
+ const [start,end]=bounds(cur,duration())
  for(const [a,b,n,est] of seg){
  const x=Math.max(start,a),y=Math.min(b,end);if(y<=x)continue
- const btn=node('button',n+(est?' · 推定':''))
+ const btn=node('button',n+(est?' · 推定':'')+'　'+fmt((x-start)/1000)+' – '+fmt((y-start)/1000))
  btn.title=fmt((x-start)/1000)+' – '+fmt((y-start)/1000)+' '+btn.textContent
- Object.assign(btn.style,{left:(x-start)*100/(end-start)+'%',width:(y-x)*100/(end-start)+'%',background:'hsl('+(150+n.codePointAt(0)%105)+' 43% 24%)'})
- btn.onclick=()=>skipTo(cur,(x-start)/1000);el.append(btn)
+ Object.assign(btn.style,{left:(x-start)*100/(end-start)+'%',width:(y-x)*100/(end-start)+'%',background:'hsl('+([...n].reduce((s,c)=>(s*31+c.codePointAt(0))%360,0))+' 43% 24%)'})
+ btn.onclick=()=>{v.currentTime=(x-start)/1000;syncPosition()};el.append(btn)
  }
 }
 function currentTitle(){
- const t=cur?bounds(cur,v.duration)[0]+v.currentTime*1000:0
+ const t=cur?bounds(cur,duration())[0]+v.currentTime*1000:0
  const s=sessions(cur).find(([a,b])=>a<=t&&t<b)
  $('playingGame').textContent=s?s[2]+(s[3]?' · 推定':''):cur?.game?cur.game+' · 録画名':cur?'区間未判定':''
 }
@@ -515,19 +515,19 @@ $('enqueue').onclick=()=>{
  queue.push(r);reel();notice('区間を追加しました')
 }
 $('generate').onclick=()=>{
- if(!cur||blobUrl||!Number.isFinite(v.duration))return notice('録画を選択してください')
+ if(!cur||blobUrl||!Number.isFinite(duration()))return notice('録画を選択してください')
  if(busy)return notice('音声の解析が完了してから追加してください')
  const pre=+$('lead').value,post=+$('trail').value,what=$('what').value
  if(!(pre>=1&&pre<=60&&post>=1&&post<=60))return notice('前後は各1〜60秒で指定してください')
- const [a,b]=bounds(cur,v.duration)
+ const [a,b]=bounds(cur,duration())
  const points=db.events.filter(([t])=>cur.t&&t>=a&&t<=b).map(([t,k])=>[(t-a)/1000,k]).concat(localMarks(),peaks.filter(x=>x[1]>=+$('level').value).map(x=>[x[0],'hype']))
  const spans=[]
  for(const [t,k] of points.sort((x,y)=>x[0]-y[0])){
  if(!['mark','kill','headshot','hype'].includes(k)||what!=='all'&&what!==(k==='headshot'?'kill':k))continue
- const x=Math.max(0,t-pre),y=Math.min(v.duration,t+post)
+ const x=Math.max(0,t-pre),y=Math.min(duration(),t+post)
  if(y<=x)continue
  if(spans.length&&spans.at(-1).b>=x)spans.at(-1).b=y
- else spans.push({a:x,b:y,name:cur.name,...soundPlan})
+ else spans.push({a:x,b:y,name:cur.name,...soundPlan,effects:layers.slice()})
  }
  const fresh=spans.filter(r=>!queue.some(x=>x.name===r.name&&r.a===x.a&&r.b===x.b)).slice(0,24-queue.length)
  queue.push(...fresh);reel();notice(fresh.length+' 区間を追加しました（最大24区間）')
@@ -588,7 +588,7 @@ function showSilences(){
  })
 }
 
-filters();if(db.files.length)load(db.files[0]);else paint();storageView()
+
 function editQuality(exe){
  const q=draft.profiles?.[exe]||{fps:60,cqp:22,kbps:12000}
  $('qualityName').textContent=titleFor(exe)+' ・録画画質'

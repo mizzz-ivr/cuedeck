@@ -56,7 +56,7 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 #ruleRows .grow{overflow-wrap:anywhere;min-width:125px;font-size:14px}
 #ruleRows small{display:block}#ruleRows select{max-width:170px}
 #ruleNotice{color:#88ecc8}#desk{width:min(810px,96vw);max-height:92vh;overflow:auto}#desk .row{flex-wrap:wrap;margin:10px 0}#desk nav{padding-bottom:10px;border-bottom:1px solid #313844}#desk p,#desk small{font-size:13px;color:#b0bed0;white-space:normal;line-height:1.6}#desk #deskMsg,#summary,#playingGame{color:#6aeac1}#desk input[type=number]{width:70px}#desk input[type=date]{width:153px;color-scheme:dark}#desk section{padding-top:6px}#desk progress{width:100%;accent-color:#68e5c2}#desk .entry{width:100%;text-align:left;padding:11px 12px;margin:4px 0;display:flex;align-items:center;gap:12px;background:#1d2330;border-radius:8px;flex-wrap:wrap}#desk .entry:hover{background:#243444}#desk .entry span{flex:1;overflow-wrap:anywhere}#desk #parts,#desk #periods,#desk #oldFiles{max-height:40vh;overflow:auto}#desk #summary{margin:14px 0;line-height:1.6}#gameBand{position:relative;height:23px;background:#20232d;border-radius:5px;overflow:hidden;flex-shrink:0}#gameBand button{position:absolute;top:0;bottom:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px;color:#bdf9ec;border:none;border-radius:3px;font-size:12px;text-align:left}#playingGame{font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}#favorite{color:#ffce68}#channels input[type=number]{width:66px;height:29px}#channels label{flex-wrap:wrap}#channels label>span{min-width:105px}#silences{font-size:12px}#trim{flex-wrap:wrap}header{flex-wrap:wrap}#quotaButton.hot{color:#ffc27d}
-#qualityBox .row{flex-wrap:wrap}#qualityBox p{font-size:13px;line-height:1.6;color:#b0bed0}#qualityBox input{width:96px}#qualityBox label{display:flex;align-items:center;gap:6px}</style>
+#qualityBox .row{flex-wrap:wrap}#qualityBox p{font-size:13px;line-height:1.6;color:#b0bed0}#qualityBox input{width:96px}#qualityBox label{display:flex;align-items:center;gap:6px}__EDITOR_STYLE__</style>
 <header><strong><span class="logo"></span>CueDeck</strong><small class="grow" id="info">ローカル再生</small><button id="pastOpen">ゲーム履歴</button><button id="reelOpen">ハイライト</button><button id="rulesOpen">ゲーム設定</button><button id="studio">●　Streamlabs</button><label class="btn">＋ 動画を開く<input id="pick" type="file" accept="video/*,.mkv" hidden></label></header>
 <main>
 <aside><div class="row"><h2 class="grow">録画一覧</h2><small id="total"></small><button id="refresh" title="一覧を更新">↻</button></div>
@@ -64,12 +64,27 @@ td,th{padding:7px;border-bottom:1px solid var(--l)}td:first-child{text-align:lef
 <div class="row"><select id="game" class="grow" aria-label="ゲーム"></select><select id="days" aria-label="期間"><option value="0">全期間</option><option value="1">今日</option><option value="7">7日間</option><option value="30">30日間</option></select></div>
 <div id="library" class="scroll"></div></aside>
 <article>
-<div class="row"><button id="favorite" title="お気に入り">☆</button><button id="tagsOpen">タグ</button><b class="grow" id="path">録画を選択</b><small id="resolution"></small></div>
-<div id="stage"><video id="v" playsinline controls preload="metadata"></video><div id="empty"><h2>録画をここにドロップ</h2><p class="hint">録画フォルダーを CueDeck.exe にドロップすると、次回も同じ場所を開けます。</p></div></div>
+<div class="row"><button id="favorite" title="お気に入り">☆</button><button id="tagsOpen">タグ</button><b class="grow" id="path">録画を選択</b><small id="resolution"></small><button id="trash">ごみ箱へ</button></div>
+<div id="stage"><video id="v" playsinline controls preload="metadata"></video><canvas id="overlay"></canvas><div id="empty"><h2>録画をここにドロップ</h2><p class="hint">録画フォルダーを CueDeck.exe にドロップすると、次回も同じ場所を開けます。</p></div></div>
 <div class="row"><span id="playingGame"></span><span id="time" class="grow">00:00 / 00:00</span><small>イベントの</small><select id="pre"><option value="5">5秒前</option><option value="0">直前</option><option value="10">10秒前</option><option value="15">15秒前</option></select><small>から再生</small></div>
-<div id="gameBand" title="ゲームの検出区間"></div><div id="rail"><div id="progress"></div></div>
+<div class="row" id="tools"><button id="expand">✂ 編集</button><button id="fitAll">全体</button><button id="less">−</button><span id="zoom">1×</span><button id="more">＋</button><span class="grow" id="rangeText"></span><button id="selectGame">今のゲーム区間</button></div>
+<div id="editTools" hidden>
+<button id="waveZoom">波形を拡大</button><button id="soloMix">①を除いて合成</button>
+<button id="pixel">▦ モザイク</button>
+<select id="decal"><option>GG</option><option>NICE</option><option>WOW</option><option>!</option></select><button id="stick">＋ ステッカー</button>
+<button id="undo">↶ 戻す</button><button id="storePart">＋ 連結用に追加</button>
+<small>音声の帯をドラッグで部分消音 ・ 映像効果は IN〜OUT</small></div>
+<div id="timeline">
+<div id="headers"><small>時間</small><small>ゲーム</small><small>イベント</small><small>切り出し</small><div id="labels"></div></div>
+<div id="viewport"><div id="lanes">
+<div id="ruler"></div><div id="gameBand"></div><div id="rail"><div id="progress"></div></div>
+<div id="selection"><div id="region"></div></div>
+<div id="lanesAudio"></div><div id="needle"></div>
+</div></div></div>
+<div id="badges" hidden></div>
+
 <div class="row"><button id="prev" title="前のイベント [">|◀</button><button id="back">−5秒</button><button id="play" class="primary grow">▶ 再生</button><button id="ahead">+5秒</button><button id="next" title="次のイベント ]">▶|</button><select id="speed" aria-label="速度"><option>0.5×</option><option>0.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="add" title="M">＋ マーク</button></div>
-<div class="row" id="trim"><h3>切り出し</h3><button id="in" title="現在位置を開始点にする">IN</button><input id="a" aria-label="開始秒" type="number" min="0" step=".1" value="0"><button id="out" title="現在位置を終了点にする">OUT</button><input id="b" aria-label="終了秒" type="number" min="0" step=".1" value="30"><small>秒</small><button id="preview">区間再生</button><button id="audio">音声 ▾ 全トラック</button><button id="export" class="primary grow">書き出し</button></div>
+<div class="row" id="trim"><h3>切り出し</h3><button id="in" title="現在位置を開始点にする">IN</button><input id="a" aria-label="開始秒" type="number" min="0" step=".1" value="0"><button id="out" title="現在位置を終了点にする">OUT</button><input id="b" aria-label="終了秒" type="number" min="0" step=".1" value="30"><small>秒</small><button id="preview">原音再生</button><button id="audio">音声 ▾ 全トラック</button><button id="export" class="primary grow">書き出し</button></div>
 <small id="feedback" role="status"></small>
 </article>
 <aside><div class="row"><h2 class="grow">イベント</h2><small id="count">0</small><button id="save">CSV</button></div>
