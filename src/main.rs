@@ -105,10 +105,56 @@ fn review(root: &Path, open: bool) -> Res<()> {
     }
     Ok(())
 }
+fn initialize(config: &Path, dir: &Path) -> Res<()> {
+    use std::io::Write;
+    if config.exists() {
+        return Ok(());
+    }
+    if !dir.is_absolute() || dir.to_string_lossy().starts_with(r"\\") || !dir.is_dir() {
+        return Err("録画フォルダーを確認してください".into());
+    }
+    let staging = config.with_extension(format!("{}.tmp", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&staging)?;
+    let result = (|| -> Res<()> {
+        f.write_all(dir.to_str().ok_or("Unicode path required")?.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        fs::hard_link(&staging, config)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(staging);
+    result
+}
+#[test]
+fn setup_preserves_config() {
+    let d = std::env::temp_dir().join(format!("cue-setup-{}", std::process::id()));
+    std::fs::create_dir(&d).unwrap();
+    let config = d.join("folder.txt");
+    assert!(initialize(&config, Path::new("relative")).is_err());
+    initialize(&config, &d).unwrap();
+    initialize(&config, d.parent().unwrap()).unwrap();
+    assert_eq!(fs::read_to_string(&config).unwrap(), d.to_str().unwrap());
+    fs::remove_file(config).unwrap();
+    fs::remove_dir(d).unwrap();
+}
 fn run(args: &[String]) -> Res<()> {
     fs::create_dir_all(data())?;
+    if args.get(1).is_some_and(|s| s == "--setup-folder") {
+        return initialize(
+            &data().join("folder.txt"),
+            Path::new(args.get(2).ok_or("folder")?),
+        );
+    }
+    if args.get(1).is_some_and(|s| s == "--check-ffmpeg") {
+        return bridge::tool("ffmpeg.exe")
+            .map(|_| ())
+            .ok_or("FFmpeg".into());
+    }
     if args.get(1).is_some_and(|s| s == "--folder")
-        || (args.len() == 1 && !data().join("folder.txt").is_file())
+        || (args.len() == 1 && (!data().join("folder.txt").is_file() || folder().is_err()))
     {
         if let Some(p) = picker::choose()? {
             return run(&[args[0].clone(), p.to_string_lossy().to_string()]);

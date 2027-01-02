@@ -12,7 +12,26 @@ use std::{
 use tungstenite::Message;
 pub fn tool(name: &str) -> Option<PathBuf> {
     let mut dirs = vec![std::env::current_exe().ok()?.parent()?.to_owned()];
-    dirs.extend(std::env::split_paths(&std::env::var_os("PATH")?));
+    dirs.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    // A running installer and Stream Deck may still have the old PATH.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let base = PathBuf::from(local).join(r"Microsoft\WinGet");
+        dirs.push(base.join("Links"));
+        for pkg in ["Gyan.FFmpeg.Essentials", "Gyan.FFmpeg"] {
+            let pkg = base
+                .join("Packages")
+                .join(format!("{pkg}_Microsoft.Winget.Source_8wekyb3d8bbwe"));
+            if let Ok(entries) = fs::read_dir(pkg) {
+                for item in entries.flatten() {
+                    if item.file_name().to_string_lossy().starts_with("ffmpeg-") {
+                        dirs.push(item.path().join("bin"));
+                    }
+                }
+            }
+        }
+    }
     dirs.into_iter()
         .filter(|p| p.is_absolute() && !p.to_string_lossy().starts_with(r"\\"))
         .map(|p| p.join(name))
